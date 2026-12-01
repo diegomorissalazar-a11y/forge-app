@@ -1,0 +1,38 @@
+{
+  "base": "2.1.13",
+  "version": "2.2.0",
+  "method": "unique lexical names, same regex as previous audit",
+  "functions": [
+    893,
+    911
+  ],
+  "variables": [
+    1251,
+    1256
+  ],
+  "removedFunctions": [],
+  "addedFunctions": [
+    "mq220Activate",
+    "mq220Add",
+    "mq220Banner",
+    "mq220CycleAt",
+    "mq220Day",
+    "mq220Esc",
+    "mq220Export",
+    "mq220Import",
+    "mq220ImportUI",
+    "mq220Install",
+    "mq220Nutrition",
+    "mq220Open",
+    "mq220Proposal",
+    "mq220SaveDraft",
+    "mq220State",
+    "mq220Stats",
+    "mq220Week",
+    "version"
+  ],
+  "lines": [
+    15417,
+    15461
+  ]
+}

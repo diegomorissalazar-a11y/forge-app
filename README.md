@@ -1,7 +1,2 @@
-MELQART 2.1.13 — base 2.1.12
-
-Corrige envío de propiedades undefined en prescripciones y snapshots. Copia de salida limpia: omite propiedades undefined de objetos, usa null para undefined en arrays conservando índices; mantiene cero,false,null. No muta datos locales. Fechas y tipos nativos SDK se conservan. Detecta ciclos/listas directamente anidadas antes del envío sin transformar silenciosamente estructuras. Se usa en las dos rutas existentes de subida, conservando rutas remotas y política de fotos de cada una. Campos opcionales de nuevas prescripciones usan null.
-
-La captura no muestra el mensaje completo, por lo que la causa exacta en la cuenta no está confirmada. Test_cloud_2.1.13.cjs reproduce rechazo de undefined con un mock estricto y valida la corrección. Resto de regresiones pasa. No cambia límites de tamaño ni reglas de Firebase. Sin validación real iPhone/Firebase.
-
-Auditoría+4 nombres de función,+1 nombre de variable; ninguna función eliminada.
+# MELQART 2.2.0 — base 2.1.13
+Actualización incremental. Reemplazar archivos en el mismo alojamiento y origen; respaldar datos antes de actualizar. No borrar almacenamiento local. Inicio > Ciclos y recalibración. Ciclo 2 termina el 08-11-2026; después transición. Crear propuesta, revisar nombre, inicio y objetivo, activar explícitamente. Los registros complementarios se importan por JSON (ejemplos incluidos). Las pautas tienen vigencia pero aún no sustituyen el motor nutricional anterior. La propuesta no cambia automáticamente rutinas ni cargas. Evaluaciones muestran sesiones, km y peso; no constituyen recalibración clínica. No se verificó navegador, iPhone ni Firebase real. Consultar audits/results_2.2.0.txt. El ZIP no contiene los datos personales de la cuenta.

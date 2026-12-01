@@ -1,0 +1,72 @@
+audits/test_cloud_2.1.13.cjs
+PASS
+audits/test_cycle_2.2.0.cjs
+PASS
+audits/test_default_rir_2.1.12.cjs
+PASS
+audits/test_mode_2.1.6.cjs
+PASS
+audits/test_progression_2.1.7.cjs
+FAIL
+node:assert:95
+  throw new AssertionError(obj);
+  ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+75 !== 70
+
+audits/test_progression_2.1.8.cjs
+FAIL
+node:assert:95
+  throw new AssertionError(obj);
+  ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+75 !== 70
+
+audits/test_progression_2.1.9.cjs
+FAIL
+node:assert:95
+  throw new AssertionError(obj);
+  ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+75 !== 70
+
+audits/test_ranges_2.1.11.cjs
+FAIL
+node:assert:95
+  throw new AssertionError(obj);
+  ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+75 !== 70
+
+audits/test_recommendation_2.1.4.cjs
+FAIL
+evalmachine.<anonymous>:98
+    return n(st.weight)==null?null:mq215Kg(st.weight);
+                       ^
+
+ReferenceError: mq215Kg is not defined
+    at loadForSet (evalmachine.<anonymous>:98:24)
+    at evalmachine.<anonymous>:105:30
+    at Array.map (<anonymous>)
+audits/test_recommendation_2.1.5.cjs
+FAIL
+node:assert:95
+  throw new AssertionError(obj);
+  ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+1 !== 3
+
+audits/test_relative_progress_2.1.10.cjs
+PASS
+audits/test_run_import_2.1.3.cjs
+PASS
