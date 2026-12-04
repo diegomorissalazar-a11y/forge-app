@@ -1,1 +1,372 @@
-{"schema":"melqart_nutrition_plan_v1","id":"pauta_20261130","inicio":"2026-11-30","porciones":{"cereales":3,"frutas":2,"proteinas":12,"lacteosSemidescremados":2,"lacteosDescremados":1,"verduras":2,"lipidos":0.5,"aceites":1},"aguaMl":2500}
+{
+  "schema": "melqart_nutrition_plan_v1",
+  "id": "pauta_2026_11",
+  "nombre": "Definición y rendimiento funcional",
+  "fechaInicio": "2026-11-30",
+  "objetivosDiarios": {
+    "cereales": 4.5,
+    "frutas": 2,
+    "carneos": 11,
+    "lacteos": 2,
+    "lipidos": 2,
+    "verduras": 4,
+    "aceites": null,
+    "aguaMl": 2000
+  },
+  "alimentosExcluidos": [
+    "mayonesa",
+    "mantequilla",
+    "quesos amarillos"
+  ],
+  "comidas": [
+    {
+      "id": "desayuno",
+      "nombre": "Desayuno",
+      "hora": "06:00",
+      "porciones": {
+        "cereales": 1,
+        "carneos": 2,
+        "lacteos": 1,
+        "frutas": 1,
+        "lipidos": 1
+      },
+      "ideas": [
+        {
+          "nombre": "Proteína y pan",
+          "texto": "½ marraqueta + 1 scoop proteína + 200 ml leche + ½ plátano + 4 cucharaditas mantequilla de maní",
+          "porciones": {
+            "cereales": 1,
+            "carneos": 2,
+            "lacteos": 1,
+            "frutas": 1,
+            "lipidos": 1
+          }
+        },
+        {
+          "nombre": "Pan y palta",
+          "texto": "2 rebanadas pan + 1 scoop proteína + 200 ml leche + 1 manzana + ½ palta",
+          "porciones": {
+            "cereales": 1,
+            "carneos": 2,
+            "lacteos": 1,
+            "frutas": 1,
+            "lipidos": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "colacion_am",
+      "nombre": "Colación AM",
+      "hora": "10:00",
+      "porciones": {
+        "frutas": 1
+      },
+      "ideas": [
+        {
+          "nombre": "Fruta",
+          "texto": "1 manzana",
+          "porciones": {
+            "frutas": 1
+          }
+        },
+        {
+          "nombre": "Pera",
+          "texto": "1 pera",
+          "porciones": {
+            "frutas": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "colacion_am_2",
+      "nombre": "Colación AM II",
+      "hora": "12:00",
+      "porciones": {
+        "cereales": 0.5
+      },
+      "ideas": [
+        {
+          "nombre": "Salmas",
+          "texto": "1 paquete de galletas Salmas",
+          "porciones": {
+            "cereales": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "almuerzo",
+      "nombre": "Almuerzo",
+      "hora": "14:30",
+      "porciones": {
+        "carneos": 4,
+        "cereales": 1.5,
+        "verduras": 2
+      },
+      "ideas": [
+        {
+          "nombre": "Pollo con papas",
+          "texto": "200 g pollo + 225 g papas + 2 tazas ensalada",
+          "porciones": {
+            "carneos": 4,
+            "cereales": 1.5,
+            "verduras": 2
+          }
+        },
+        {
+          "nombre": "Merluza con arroz",
+          "texto": "320 g merluza + 150 g arroz cocido + 2 tazas ensalada",
+          "porciones": {
+            "carneos": 4,
+            "cereales": 1.5,
+            "verduras": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "colacion_pm",
+      "nombre": "Colación PM",
+      "hora": "17:00",
+      "porciones": {
+        "carneos": 1,
+        "lacteos": 1,
+        "lipidos": 1
+      },
+      "ideas": [
+        {
+          "nombre": "Yogur proteico",
+          "texto": "1 yogur proteico + 26 almendras",
+          "porciones": {
+            "carneos": 1,
+            "lacteos": 1,
+            "lipidos": 1
+          }
+        },
+        {
+          "nombre": "Leche proteica",
+          "texto": "1 leche proteica + 30 maníes",
+          "porciones": {
+            "carneos": 1,
+            "lacteos": 1,
+            "lipidos": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "cena",
+      "nombre": "Cena",
+      "hora": "19:30",
+      "porciones": {
+        "carneos": 4,
+        "cereales": 1.5,
+        "verduras": 2
+      },
+      "ideas": [
+        {
+          "nombre": "Pollo con lentejas",
+          "texto": "150 g pollo + 1 taza lentejas cocidas + 2 tazas ensalada",
+          "porciones": {
+            "carneos": 4,
+            "cereales": 0.5,
+            "verduras": 2
+          }
+        },
+        {
+          "nombre": "Pollo con choclo",
+          "texto": "200 g pollo + ½ taza choclo + 2 tazas ensalada",
+          "porciones": {
+            "carneos": 4,
+            "cereales": 0.5,
+            "verduras": 2
+          }
+        }
+      ],
+      "restricciones": {
+        "fuentesCerealesPermitidas": [
+          "legumbres",
+          "lentejas",
+          "choclo",
+          "arvejas"
+        ],
+        "cantidadPendienteConfirmacion": true
+      }
+    }
+  ],
+  "equivalencias": [
+    {
+      "alimento": "Pollo / carne magra",
+      "cantidad": 50,
+      "unidad": "g",
+      "porciones": {
+        "carneos": 1
+      }
+    },
+    {
+      "alimento": "Pescado",
+      "cantidad": 80,
+      "unidad": "g",
+      "porciones": {
+        "carneos": 1
+      }
+    },
+    {
+      "alimento": "Proteína en polvo",
+      "cantidad": 15,
+      "unidad": "g",
+      "porciones": {
+        "carneos": 1
+      }
+    },
+    {
+      "alimento": "Leche",
+      "cantidad": 200,
+      "unidad": "ml",
+      "porciones": {
+        "lacteos": 1
+      }
+    },
+    {
+      "alimento": "Legumbres cocidas",
+      "cantidad": 1,
+      "unidad": "taza",
+      "porciones": {
+        "carneos": 1,
+        "cereales": 0.5
+      }
+    },
+    {
+      "alimento": "Lácteo proteico",
+      "cantidad": 1,
+      "unidad": "porción",
+      "porciones": {
+        "carneos": 1,
+        "lacteos": 1
+      }
+    },
+    {
+      "alimento": "Barrita proteica",
+      "cantidad": 1,
+      "unidad": "unidad",
+      "porciones": {
+        "carneos": 1,
+        "cereales": 0.5
+      }
+    },
+    {
+      "alimento": "Salmas",
+      "cantidad": 2,
+      "unidad": "paquetes",
+      "porciones": {
+        "cereales": 1
+      }
+    },
+    {
+      "alimento": "Papas",
+      "cantidad": 150,
+      "unidad": "g",
+      "porciones": {
+        "cereales": 1
+      }
+    },
+    {
+      "alimento": "Arroz / fideos / quinoa cocidos",
+      "cantidad": 100,
+      "unidad": "g",
+      "porciones": {
+        "cereales": 1
+      }
+    },
+    {
+      "alimento": "Choclo / arvejas",
+      "cantidad": 150,
+      "unidad": "g",
+      "porciones": {
+        "cereales": 1
+      }
+    },
+    {
+      "alimento": "Marraqueta",
+      "cantidad": 50,
+      "unidad": "g",
+      "porciones": {
+        "cereales": 1
+      }
+    },
+    {
+      "alimento": "Pan molde",
+      "cantidad": 2,
+      "unidad": "rebanadas",
+      "porciones": {
+        "cereales": 1
+      }
+    },
+    {
+      "alimento": "Almendras",
+      "cantidad": 26,
+      "unidad": "unidades",
+      "porciones": {
+        "lipidos": 1
+      }
+    },
+    {
+      "alimento": "Maní",
+      "cantidad": 30,
+      "unidad": "unidades",
+      "porciones": {
+        "lipidos": 1
+      }
+    },
+    {
+      "alimento": "Mantequilla de maní",
+      "cantidad": 4,
+      "unidad": "cucharaditas",
+      "porciones": {
+        "lipidos": 1
+      }
+    },
+    {
+      "alimento": "Palta",
+      "cantidad": 0.5,
+      "unidad": "unidad",
+      "porciones": {
+        "lipidos": 1
+      }
+    },
+    {
+      "alimento": "Manzana / pera",
+      "cantidad": 1,
+      "unidad": "unidad",
+      "porciones": {
+        "frutas": 1
+      }
+    },
+    {
+      "alimento": "Plátano",
+      "cantidad": 0.5,
+      "unidad": "unidad",
+      "porciones": {
+        "frutas": 1
+      }
+    },
+    {
+      "alimento": "Ensalada de hojas",
+      "cantidad": 1,
+      "unidad": "taza",
+      "porciones": {
+        "verduras": 1
+      }
+    }
+  ],
+  "medicamentos": [
+    {
+      "id": "metformina",
+      "nombre": "Metformina",
+      "momento": "Después de la cena",
+      "dosis": null
+    }
+  ]
+}

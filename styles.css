@@ -2686,3 +2686,4 @@ td, th {
 
 /* MELQART 2.1.0 — recomendación de fuerza */
 .mq210-rec-btn:active{background:var(--bg4)!important}
+#mq221-dialog,#mq220-panel{box-sizing:border-box;width:min(94vw,680px);max-width:94vw;max-height:86vh;overflow:auto;overflow-wrap:anywhere;background:var(--bg);color:var(--ink);border:1px solid var(--border);border-radius:16px;padding:16px;margin:auto}#mq221-dialog::backdrop,#mq220-panel::backdrop{background:#0005}#mq221-dialog input,#mq221-dialog textarea,#mq221-dialog select{max-width:100%;color:var(--ink);background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:6px}#mq221-dialog p,#food-porciones p,#food-menu-sem p{margin:8px 0}#mq221-data-controls,#mq221-plan-controls{display:flex;flex-wrap:wrap;gap:6px}#mq221-dialog .btn{margin:4px 0}

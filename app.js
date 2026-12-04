@@ -132,10 +132,10 @@ let currentUser = null;
 let currentScreen = 'home';
 
 function loadDB() {
-  try { const r = localStorage.getItem(DB_KEY); if(r) forge = {...forge, ...JSON.parse(r)}; } catch{}
+  try { const r = mqStorage.getItem(DB_KEY); if(r) forge = {...forge, ...JSON.parse(r)}; } catch{}
 }
 function saveDB() {
-  localStorage.setItem(DB_KEY, JSON.stringify(forge));
+  mqStorage.setItem(DB_KEY, JSON.stringify(forge));
 }
 function mergeDB(local, remote) {
   const m = {...local};
@@ -294,7 +294,7 @@ auth.onAuthStateChanged(async user => {
         (forge.sessions||[]).forEach(s=>{ if(s.foto) fotosSesLocal[s.id]=s.foto; });
         if(tsRemoto > tsLocal){
           // Firebase es más reciente → usarlo directamente, no hacer merge
-          forge = {...remoto};
+          forge = mergeDB(forge, remoto);
           showToast('Datos actualizados desde la nube', 2000, 'ok');
         } else {
           // Local es más reciente o igual → merge normal
@@ -320,7 +320,7 @@ async function doGuardarNube() {
   setSyncDot('syncing');
   try {
     // Excluir fotos del sync — son base64 y superan el límite de 1MB de Firestore
-    // Las fotos se guardan solo en localStorage de cada dispositivo
+    // Las fotos se guardan solo en mqStorage de cada dispositivo
     const forgeSync = {...forge};
     // Excluir fotos de progreso
     if(forgeSync.photos) delete forgeSync.photos;
@@ -963,7 +963,7 @@ function mq1815RepairCoreData(){
   });
   forge.exercises=(forge.exercises||[]).filter(e=>!dupIds.includes(e.id));
 
-  try{ localStorage.setItem('melqart_v181_5_core_repaired', new Date().toISOString()); }catch(e){}
+  try{ mqStorage.setItem('melqart_v181_5_core_repaired', new Date().toISOString()); }catch(e){}
 }
 function mq1815ProteinByMeals(done){
   const n=parseInt(done||0);
@@ -1008,8 +1008,8 @@ function mq1815FormatRunSet(st){
 function exportNutritionLines(fechaInicio, fechaFin){
   const out=[];
   const dates=[];
-  for(let i=0;i<localStorage.length;i++){
-    const k=localStorage.key(i);
+  for(let i=0;i<mqStorage.length;i++){
+    const k=mqStorage.key(i);
     if(k && k.startsWith('ff_')){
       const f=k.slice(3);
       const d=new Date(f+'T12:00:00');
@@ -1483,7 +1483,7 @@ function renderHomePlanBanner(){
   for (let d = 1; d <= new Date().getDate(); d++) {
     const f = `${mesStr}-${String(d).padStart(2,'0')}`;
     try {
-      const r = localStorage.getItem('ff_' + f);
+      const r = mqStorage.getItem('ff_' + f);
       if (r) {
         const fd2 = JSON.parse(r);
         // Nutrición completa: ≥5 comidas marcadas
@@ -5326,12 +5326,12 @@ function deleteEditMedRow(fecha){
 //  DATOS PERSONALES + IMC AUTOMÁTICO
 // ---------------------------------------------------------------
 function getDatosPersonales(){
-  // Priorizar forge.perfil (sincronizado) sobre localStorage
+  // Priorizar forge.perfil (sincronizado) sobre mqStorage
   if(forge.perfil&&forge.perfil.estatura) return forge.perfil;
-  try{ return JSON.parse(localStorage.getItem('forge_perfil')||'{}'); }catch{ return {}; }
+  try{ return JSON.parse(mqStorage.getItem('forge_perfil')||'{}'); }catch{ return {}; }
 }
 function saveDatosPersonalesData(d){
-  localStorage.setItem('forge_perfil',JSON.stringify(d));
+  mqStorage.setItem('forge_perfil',JSON.stringify(d));
   // También guardar en forge para sincronizar con Firebase
   forge.perfil=d;
   saveDB();
@@ -6327,13 +6327,13 @@ function _vasoIco(done, w=20, h=24){
 // Recupera la meta de agua del usuario (vasos y ml) — editable desde Nutrición
 function getAguaMeta(){
   try {
-    const s = localStorage.getItem('mq_agua_meta');
+    const s = mqStorage.getItem('mq_agua_meta');
     if(s) return JSON.parse(s);
   } catch{}
   return { vasos: 10, mlPorVaso: 250 }; // default
 }
 function setAguaMeta(vasos, mlPorVaso){
-  localStorage.setItem('mq_agua_meta', JSON.stringify({ vasos, mlPorVaso }));
+  mqStorage.setItem('mq_agua_meta', JSON.stringify({ vasos, mlPorVaso }));
 }
 
 function renderHomeWaterCard(){
@@ -6616,12 +6616,12 @@ const IDEAS={
 let foodFecha=today(), foodOpenId=null, foodFoodTab='registro', ideasFiltro='desayuno';
 
 function getFD(f){
-  try{ const r=localStorage.getItem('ff_'+f); if(r) return JSON.parse(r); }catch{}
+  try{ const r=mqStorage.getItem('ff_'+f); if(r) return JSON.parse(r); }catch{}
   const d={fecha:f,agua:0,comidas:{}};
   COMIDAS.forEach(c=>d.comidas[c.id]={completada:false,texto:''});
   return d;
 }
-function saveFD(d){ localStorage.setItem('ff_'+d.fecha,JSON.stringify(d)); }
+function saveFD(d){ mqStorage.setItem('ff_'+d.fecha,JSON.stringify(d)); }
 
 function cambiarDia(delta){
   const d=new Date(foodFecha+'T12:00:00'); d.setDate(d.getDate()+delta);
@@ -6790,7 +6790,7 @@ function renderHabitsLumen(){
   const habAlcohol = (forge.habitos||[]).find(x=>x.tipo==='alcohol');
   const todayAlcohol = (habAlcohol?.registros||{})[todayStr];
   let todayPauta = false;
-  try { const r = localStorage.getItem('ff_'+todayStr); if(r){ const fd2=JSON.parse(r); todayPauta = fd2.pautaManual || false; } } catch {}
+  try { const r = mqStorage.getItem('ff_'+todayStr); if(r){ const fd2=JSON.parse(r); todayPauta = fd2.pautaManual || false; } } catch {}
 
   el.innerHTML=`
     <div class="lumen-stat-row">
@@ -6826,14 +6826,14 @@ function renderHabitsLumen(){
     </div>
 
     ${renderLumenHabitoGrid('◈ Pauta nutricional','Días con pauta alimentaria completada',year,todayStr,d=>{
-      try{ const r=localStorage.getItem('ff_'+d); if(!r) return -1; const fd2=JSON.parse(r);
+      try{ const r=mqStorage.getItem('ff_'+d); if(!r) return -1; const fd2=JSON.parse(r);
         const mealsDone=(fd2.meals||[]).filter(m=>m.done).length+(fd2.extraFoods||[]).length;
         return fd2.pautaManual?1:(mealsDone>=5||fd2.allDone)?1:mealsDone>=3?0.5:mealsDone>0?0.25:-1;
       }catch{ return -1; }
     })}
 
     ${renderLumenHabitoGrid('◈ Meta de agua','Días que alcanzaste los 7 checkpoints de agua',year,todayStr,d=>{
-      try{ const r=localStorage.getItem('ff_'+d); if(!r) return -1; const fd2=JSON.parse(r);
+      try{ const r=mqStorage.getItem('ff_'+d); if(!r) return -1; const fd2=JSON.parse(r);
         const aguaCps=(fd2.aguaCps||[]).filter(Boolean).length;
         return aguaCps>=7?1:aguaCps>=5?0.5:aguaCps>=3?0.25:-1;
       }catch{ return -1; }
@@ -6895,10 +6895,10 @@ function renderLumenHabitoGrid(titulo,subtitulo,year,todayStr,valFn,tipo=''){
 function togglePautaHoy() {
   const f = today();
   try {
-    const r = localStorage.getItem('ff_'+f);
+    const r = mqStorage.getItem('ff_'+f);
     const fd2 = r ? JSON.parse(r) : {};
     fd2.pautaManual = !fd2.pautaManual;
-    localStorage.setItem('ff_'+f, JSON.stringify(fd2));
+    mqStorage.setItem('ff_'+f, JSON.stringify(fd2));
     showToast(fd2.pautaManual ? '✓ Pauta completada' : 'Pauta desmarcada', 1500, fd2.pautaManual ? 'ok' : '');
     renderHabitsLumen();
   } catch {}
@@ -8560,7 +8560,7 @@ function getFoodRecordSafe(f){
   try{ return getFD(f); }catch{ return null; }
 }
 function getFoodHasRecord(f){
-  return !!localStorage.getItem('ff_'+f);
+  return !!mqStorage.getItem('ff_'+f);
 }
 function isFoodComplete(f){
   const fd=getFoodRecordSafe(f); if(!fd || !getFoodHasRecord(f)) return false;
@@ -9095,7 +9095,7 @@ function calcPortionsConsumed(fd){ return calcNutritionDayDetail(fd).portions; }
 function getPorcionesHoy(fd){ return calcPortionsConsumed(fd); }
 function getFoodHasRecord(f){
   try{
-    const raw=localStorage.getItem('ff_'+f);
+    const raw=mqStorage.getItem('ff_'+f);
     if(!raw) return false;
     const fd=JSON.parse(raw);
     if(fd.pautaManual || fd.allDone) return true;
@@ -9199,16 +9199,16 @@ function renderLumenHabitoGrid(titulo,subtitulo,year,todayStr,valFn,tipo=''){
 
 function mq178WeekLabel(start){ return String(start||'').slice(8,10)+'/'+String(start||'').slice(5,7); }
 function mq178FilterWeeks(data,key){
-  const filter=localStorage.getItem('mq_rec_filter_'+key)||'3m';
+  const filter=mqStorage.getItem('mq_rec_filter_'+key)||'3m';
   if(filter==='all') return data;
   const months={m1:1,m3:3,m6:6,m12:12}[filter]||3;
   const cutoff=new Date(today()+'T12:00:00'); cutoff.setMonth(cutoff.getMonth()-months);
   return data.filter(d=>new Date(d.start+'T12:00:00')>=cutoff);
 }
 function mq178Seg(key){
-  const cur=localStorage.getItem('mq_rec_filter_'+key)||'3m';
+  const cur=mqStorage.getItem('mq_rec_filter_'+key)||'3m';
   const opts=[['m1','1 mes'],['m3','3 meses'],['m6','6 meses'],['m12','12 meses'],['all','Todo']];
-  return `<div class="mq-rec-seg">${opts.map(o=>`<button class="${cur===o[0]?'on':''}" onclick="localStorage.setItem('mq_rec_filter_${key}','${o[0]}');renderProgRecuperacion();">${o[1]}</button>`).join('')}</div>`;
+  return `<div class="mq-rec-seg">${opts.map(o=>`<button class="${cur===o[0]?'on':''}" onclick="mqStorage.setItem('mq_rec_filter_${key}','${o[0]}');renderProgRecuperacion();">${o[1]}</button>`).join('')}</div>`;
 }
 function weeklyRecoveryData(year=new Date().getFullYear()){
   const todayStr=today();
@@ -9399,7 +9399,7 @@ function calcPortionsConsumed(fd){ return calcNutritionDayDetail(fd).portions; }
 function getPorcionesHoy(fd){ return calcPortionsConsumed(fd); }
 function getFoodHasRecord(f){
   try{
-    const raw=localStorage.getItem('ff_'+f);
+    const raw=mqStorage.getItem('ff_'+f);
     if(!raw) return false;
     const fd=JSON.parse(raw);
     if(fd.pautaManual || fd.allDone) return true;
@@ -9711,7 +9711,7 @@ try{
     });
     forge.sessions.sort((a,b)=>(a.date||0)-(b.date||0));
     if(typeof saveDB==='function') saveDB();
-    try{ localStorage.setItem(V180_KEY, JSON.stringify({at:new Date().toISOString(), added, merged})); }catch(e){}
+    try{ mqStorage.setItem(V180_KEY, JSON.stringify({at:new Date().toISOString(), added, merged})); }catch(e){}
     console.info(`MELQART v180 Hevy history: ${added} nuevas, ${merged} fusionadas`);
   }
 
@@ -9731,8 +9731,8 @@ try{
   if(typeof exportNutritionLines==='function'){
     exportNutritionLines=function(fechaInicio,fechaFin){
       const out=[], dates=[];
-      for(let i=0;i<localStorage.length;i++){
-        const k=localStorage.key(i);
+      for(let i=0;i<mqStorage.length;i++){
+        const k=mqStorage.key(i);
         if(k&&k.startsWith('ff_')){
           const f=k.slice(3), d=new Date(f+'T12:00:00');
           if(d>=fechaInicio&&d<=fechaFin) dates.push(f);
@@ -9746,7 +9746,7 @@ try{
       out.push('-----------------------------------------------------------------------------------------------');
       let completeDays=0, waterOk=0, waterSum=0;
       dates.forEach(f=>{
-        const fd=(typeof getFD==='function')?getFD(f):JSON.parse(localStorage.getItem('ff_'+f)||'{}');
+        const fd=(typeof getFD==='function')?getFD(f):JSON.parse(mqStorage.getItem('ff_'+f)||'{}');
         const meta=getAguaMeta();
         const vasos=fd.aguaVasosHoy ?? fd.agua ?? 0;
         const aguaMl=fd.aguaMl ?? Math.round(vasos*(meta.mlPorVaso||250));
@@ -10083,7 +10083,7 @@ try{
     normalizeHipThrustMachine();
     forge.sessions.sort((a,b)=>(a.date||0)-(b.date||0));
     try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
-    try{ localStorage.setItem(MIGRATION_ID, JSON.stringify({at:new Date().toISOString(),reason,added,merged,hipThrustDupRemoved:dup,totalSessions:forge.sessions.length})); }catch(e){}
+    try{ mqStorage.setItem(MIGRATION_ID, JSON.stringify({at:new Date().toISOString(),reason,added,merged,hipThrustDupRemoved:dup,totalSessions:forge.sessions.length})); }catch(e){}
     console.info(`${LOG_PREFIX}: migración ${reason} · agregadas ${added} · fusionadas ${merged} · sesiones ${forge.sessions.length}`);
     return added>0 || merged>0 || dup>0;
   }
@@ -10218,9 +10218,9 @@ try{
     S('2026-01-27','20:56','superior',37,[E('ex_press_banca',[W(40,10),W(40,11),W(40,9)]),E('ex_press_hombros',[W(30,9),W(30,8),W(30,7)]),E('ex_dominadas',[W(0,10),W(0,7),W(0,7)])]), S('2026-01-27','20:56','trote',12,[E('ex_correr',[R(2.03,'12:05')])]),
     S('2026-01-25','09:32','trote',21,[E('ex_correr',[R(3.52,'21:26','',3110)])]), S('2026-01-18','12:00','trote',46,[E('ex_correr',[R(6.7,'45:21','',6835)])]), S('2026-01-13','21:03','trote',34,[E('ex_correr',[R(3.36,'21:09','124',3109)])]), S('2026-01-11','10:22','trote',45,[E('ex_correr',[R(6.42,'45:08','133',6742)])]), S('2026-01-08','20:48','inferior',31,[E('ex_step_manc',[W(14,12),W(14,12),W(10,14)]),E('ex_sent_bulgara',[W(14,7),W(14,7),W(14,5),W(14,5)])])
   ]}
-  function migrate(reason='auto'){a('sessions'); a('exercises'); a('routines'); let normalized=normalize(); let added=0,merged=0; data().forEach(s=>{const r=add(s); if(r==='added')added++; else merged++}); normalized+=normalize(); forge.sessions.sort((a,b)=>(a.date||0)-(b.date||0)); try{localStorage.setItem('melqart_v181_2_status',JSON.stringify({at:new Date().toISOString(),reason,added,merged,normalized,total:forge.sessions.length}))}catch(e){}; try{saveDB()}catch(e){}; console.info(`${LOG}: ${reason} · agregadas ${added} · fusionadas ${merged} · normalizadas ${normalized} · sesiones ${forge.sessions.length}`); return {added,merged,normalized,total:forge.sessions.length}}
+  function migrate(reason='auto'){a('sessions'); a('exercises'); a('routines'); let normalized=normalize(); let added=0,merged=0; data().forEach(s=>{const r=add(s); if(r==='added')added++; else merged++}); normalized+=normalize(); forge.sessions.sort((a,b)=>(a.date||0)-(b.date||0)); try{mqStorage.setItem('melqart_v181_2_status',JSON.stringify({at:new Date().toISOString(),reason,added,merged,normalized,total:forge.sessions.length}))}catch(e){}; try{saveDB()}catch(e){}; console.info(`${LOG}: ${reason} · agregadas ${added} · fusionadas ${merged} · normalizadas ${normalized} · sesiones ${forge.sessions.length}`); return {added,merged,normalized,total:forge.sessions.length}}
   window.melqartFix181=()=>{const r=migrate('manual'); try{renderAll()}catch(e){} return r};
-  window.melqartDiagnostico181=()=>({status:JSON.parse(localStorage.getItem('melqart_v181_2_status')||'null'),hipThrustExercises:(forge.exercises||[]).filter(e=>/hip\s*trust|hiptrust/i.test(e.name||'')).map(e=>({id:e.id,name:e.name})),sesionesEneMar:(forge.sessions||[]).filter(s=>day(s.date)>='2026-01-01'&&day(s.date)<='2026-03-31').map(s=>({date:day(s.date),routineName:s.routineName,ex:(s.exercises||[]).map(e=>e.exId)})),totalSessions:(forge.sessions||[]).length});
+  window.melqartDiagnostico181=()=>({status:JSON.parse(mqStorage.getItem('melqart_v181_2_status')||'null'),hipThrustExercises:(forge.exercises||[]).filter(e=>/hip\s*trust|hiptrust/i.test(e.name||'')).map(e=>({id:e.id,name:e.name})),sesionesEneMar:(forge.sessions||[]).filter(s=>day(s.date)>='2026-01-01'&&day(s.date)<='2026-03-31').map(s=>({date:day(s.date),routineName:s.routineName,ex:(s.exercises||[]).map(e=>e.exId)})),totalSessions:(forge.sessions||[]).length});
   [200,1000,2500,5000,9000,14000].forEach(ms=>setTimeout(()=>{const r=migrate('t+'+ms); if(r&&(r.added||r.normalized))try{renderAll()}catch(e){}},ms));
   if(typeof renderAll==='function'&&!window._mq1812RenderAllHooked){const old=renderAll; window._mq1812RenderAllHooked=true; renderAll=function(){migrate('renderAll'); return old.apply(this,arguments)}}
   if(typeof doGuardarNube==='function'&&!window._mq1812GuardarHooked){const oldG=doGuardarNube; window._mq1812GuardarHooked=true; doGuardarNube=function(){migrate('guardarNube'); return oldG.apply(this,arguments)}}
@@ -10301,7 +10301,7 @@ try{
   if(typeof exportNutritionLines==='function'){
     exportNutritionLines=function(fechaInicio,fechaFin){
       const out=[],dates=[];
-      for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(k&&k.startsWith('ff_')){ const f=k.slice(3); const d=new Date(f+'T12:00:00'); if(d>=fechaInicio&&d<=fechaFin) dates.push(f); } }
+      for(let i=0;i<mqStorage.length;i++){ const k=mqStorage.key(i); if(k&&k.startsWith('ff_')){ const f=k.slice(3); const d=new Date(f+'T12:00:00'); if(d>=fechaInicio&&d<=fechaFin) dates.push(f); } }
       dates.sort(); if(!dates.length) return out;
       out.push('NUTRICION'); out.push('');
       out.push('Fecha       Agua ml  Vasos    MetaH2O  Comidas  Prot  Cere  Frut  Lact  Verd  Lip   Aceit  Adh%');
@@ -10376,11 +10376,11 @@ try{
       const s=findSession(x.date,'trote'); const ex=s&&(s.exercises||[]).find(e=>e.exId==='ex_correr'); if(ex) ex.sets=clone(x.ex[0].sets);
     });
     forge.sessions.sort((a,b)=>(a.date||0)-(b.date||0));
-    try{localStorage.setItem('melqart_v181_3_status',JSON.stringify({at:new Date().toISOString(),reason,added,fixed,total:forge.sessions.length}));}catch(e){}
+    try{mqStorage.setItem('melqart_v181_3_status',JSON.stringify({at:new Date().toISOString(),reason,added,fixed,total:forge.sessions.length}));}catch(e){}
     try{if(typeof saveDB==='function') saveDB();}catch(e){}
     console.info(`${LOG}: ${reason} · sesiones agregadas ${added} · ejercicios restaurados ${fixed}`);
   }
-  window.melqartFix1813=function(){ applyExactHevy('manual'); try{renderAll()}catch(e){} return JSON.parse(localStorage.getItem('melqart_v181_3_status')||'{}'); };
+  window.melqartFix1813=function(){ applyExactHevy('manual'); try{renderAll()}catch(e){} return JSON.parse(mqStorage.getItem('melqart_v181_3_status')||'{}'); };
   [250,1200,3000,6000,10000].forEach(ms=>setTimeout(()=>{applyExactHevy('t+'+ms); try{renderAll()}catch(e){}},ms));
   if(typeof renderAll==='function' && !window._mq1813RenderAllHooked){ const old=renderAll; window._mq1813RenderAllHooked=true; renderAll=function(){ applyExactHevy('renderAll'); return old.apply(this,arguments); }; }
 })();
@@ -10469,7 +10469,7 @@ try{
       },0);
     });
     try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
-    try{ localStorage.setItem('melqart_v181_4_hevy_repaired',new Date().toISOString()); }catch(e){}
+    try{ mqStorage.setItem('melqart_v181_4_hevy_repaired',new Date().toISOString()); }catch(e){}
   }
 
   function proteinByMeals(done){
@@ -10514,8 +10514,8 @@ try{
   // Override final del exportador de nutrición.
   exportNutritionLines=function(fechaInicio, fechaFin){
     const out=[], dates=[];
-    for(let i=0;i<localStorage.length;i++){
-      const k=localStorage.key(i);
+    for(let i=0;i<mqStorage.length;i++){
+      const k=mqStorage.key(i);
       if(k && k.startsWith('ff_')){
         const f=k.slice(3);
         const d=new Date(f+'T12:00:00');
@@ -10642,7 +10642,7 @@ try{
     };
   }
 
-  window.melqartFix1814=function(){ repairHevyKnownRecords(); try{renderAll()}catch(e){} return localStorage.getItem('melqart_v181_4_hevy_repaired'); };
+  window.melqartFix1814=function(){ repairHevyKnownRecords(); try{renderAll()}catch(e){} return mqStorage.getItem('melqart_v181_4_hevy_repaired'); };
   [200,1200,3500].forEach(ms=>setTimeout(()=>{ try{repairHevyKnownRecords();}catch(e){console.warn(LOG,e)} },ms));
   console.info(LOG+': cargado');
 })();
@@ -10654,7 +10654,7 @@ try{
 (function(){
   try{
     setTimeout(()=>{ if(typeof mq1815RepairCoreData==='function') mq1815RepairCoreData(); }, 500);
-    window.melqartFix1815=function(){ mq1815RepairCoreData(); try{renderAll()}catch(e){} return localStorage.getItem('melqart_v181_5_core_repaired'); };
+    window.melqartFix1815=function(){ mq1815RepairCoreData(); try{renderAll()}catch(e){} return mqStorage.getItem('melqart_v181_5_core_repaired'); };
     console.info('MELQART v181.5 cargado: exportador reemplazado directamente');
   }catch(e){ console.warn('MELQART v181.5 bootstrap error', e); }
 })();
@@ -10704,7 +10704,7 @@ try{
     const s0802=(forge.sessions||[]).find(s=>d1816(s.date)==='2026-02-08' && (s.exercises||[]).some(e=>e.exId==='ex_correr'));
     setSets1816(s0802,'ex_correr',[R1816(7.74,'53:19','171','8072')]);
 
-    try{ localStorage.setItem('melqart_v181_6_core_repaired', new Date().toISOString()); }catch(e){}
+    try{ mqStorage.setItem('melqart_v181_6_core_repaired', new Date().toISOString()); }catch(e){}
     try{ if(typeof saveDB==='function') saveDB(); }catch(e){}
   }
   function proteinByMeals1816(done){
@@ -10749,8 +10749,8 @@ try{
 
   exportNutritionLines=function(fechaInicio, fechaFin){
     const out=[], dates=[];
-    for(let i=0;i<localStorage.length;i++){
-      const k=localStorage.key(i);
+    for(let i=0;i<mqStorage.length;i++){
+      const k=mqStorage.key(i);
       if(k && k.startsWith('ff_')){
         const f=k.slice(3), d=new Date(f+'T12:00:00');
         if(d>=fechaInicio && d<=fechaFin) dates.push(f);
@@ -10867,7 +10867,7 @@ try{
     return txt;
   };
 
-  window.melqartFix1816=function(){ repair1816(); try{renderAll()}catch(e){} return localStorage.getItem('melqart_v181_6_core_repaired'); };
+  window.melqartFix1816=function(){ repair1816(); try{renderAll()}catch(e){} return mqStorage.getItem('melqart_v181_6_core_repaired'); };
   setTimeout(()=>{ try{ repair1816(); }catch(e){} }, 700);
   console.info('MELQART v181.6 FINAL cargado: exportarSemana/exportNutritionLines sobrescritos al final');
 })();
@@ -14207,7 +14207,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
     plan.irfTargets={pullups:8,dips:12};
     forge.planes.forEach(p=>{if(p.id!==CYCLE_ID)p.activo=false;});
 
-    localStorage.setItem(STORAGE_FLAG,'1');
+    mqStorage.setItem(STORAGE_FLAG,'1');
     try{saveDB();}catch(e){console.warn('v198 saveDB',e);}
     if(render){try{renderAll();}catch(e){console.warn('v198 renderAll',e);}}
     return {plan,routines:defs};
@@ -14576,7 +14576,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
 
   window.mq200Diagnostico=function(){
     const q=(forge.sessions||[]).filter(s=>s.tipoSesion==='carrera_calidad'||s.sessionSubtype==='carrera_calidad');
-    return {version:VERSION,dataSchemaVersion:forge.dataSchemaVersion||DATA_SCHEMA_VERSION,qualityRoutine:forge.routines?.find(r=>r.id===QUALITY_ROUTINE_ID),qualitySessions:q.map(s=>({id:s.id,date:dateStr(s.date),distanceKm:sessionDistance(s),durationSeconds:s.elapsed,intervalos:s.intervalos,duplicateKey:s.duplicateKey})),localPersistence:!!localStorage.getItem(DB_KEY)};
+    return {version:VERSION,dataSchemaVersion:forge.dataSchemaVersion||DATA_SCHEMA_VERSION,qualityRoutine:forge.routines?.find(r=>r.id===QUALITY_ROUTINE_ID),qualitySessions:q.map(s=>({id:s.id,date:dateStr(s.date),distanceKm:sessionDistance(s),durationSeconds:s.elapsed,intervalos:s.intervalos,duplicateKey:s.duplicateKey})),localPersistence:!!mqStorage.getItem(DB_KEY)};
   };
 
   forge.dataSchemaVersion=forge.dataSchemaVersion||DATA_SCHEMA_VERSION;
@@ -14983,7 +14983,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   });
   window.MELQART_VARIABLE_DICTIONARY=VARIABLES;
 
-  function n(v){ const x=Number(v); return Number.isFinite(x)?x:null; }
+  function n(v){ if(v==null||v==='')return null;const x=Number(v); return Number.isFinite(x)?x:null; }
   function dateOf(ts){ try{return localDateStr(ts)}catch(e){return new Date(ts).toISOString().slice(0,10)} }
   function dayDiff(a,b){ return Math.max(0,Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/86400000)); }
   function median(arr){ const a=arr.filter(Number.isFinite).slice().sort((x,y)=>x-y); if(!a.length)return null; const m=Math.floor(a.length/2); return a.length%2?a[m]:(a[m-1]+a[m])/2; }
@@ -15011,7 +15011,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   window.MELQART_PROGRESSION_RANGES=PROGRESSION_RANGES2111;
   function progressionTaxonomy(id){
     const e=getEx(id);
-    return TAXONOMY[id]||{equipment:e?.type==='smith'?'barbell_or_smith':e?.type,availableLoads:e?.type==='dumbbell'?TAXONOMY.ex_press_incl_manc.availableLoads:null};
+    if(e?.equipment==='kettlebell')return {equipment:'kettlebell',metric:'weight',availableLoads:[12,18,24],repRange:[8,12]};return TAXONOMY[id]||{equipment:e?.type==='smith'?'barbell_or_smith':e?.type,availableLoads:e?.type==='dumbbell'?TAXONOMY.ex_press_incl_manc.availableLoads:null};
   }
   function planForExercise(exId,routine){
     const id=cid(exId), tx=progressionTaxonomy(id);
@@ -15049,7 +15049,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   }
   function historyFor(exId,limit=8,routine){
     const id=cid(exId),rows=[];
-    (forge.sessions||[]).filter(s=>!routine||!s.routineId||s.routineId===routine.id).forEach(s=>(s.exercises||[]).forEach(ex=>{ if(cid(ex.exId)!==id)return; if(routine && ex.executionMode && routine.exerciseModes?.[exId] && ex.executionMode!==routine.exerciseModes[exId])return; const x=exposureFromSession(s,ex); if(x)rows.push(x); }));
+    (forge.sessions||[]).forEach(s=>(s.exercises||[]).forEach(ex=>{ if(cid(ex.exId)!==id)return; if(routine && ex.executionMode && routine.exerciseModes?.[exId] && ex.executionMode!==routine.exerciseModes[exId])return; const x=exposureFromSession(s,ex); if(x)rows.push(x); }));
     return rows.sort((a,b)=>a.ts-b.ts).slice(-limit);
   }
 
@@ -15062,7 +15062,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
 
   function equipmentLoads(exId){
     const tx=progressionTaxonomy(cid(exId));
-    if(tx.equipment!=='dumbbell')return null;
+    if(tx.equipment==='kettlebell')return [12,18,24];if(tx.equipment!=='dumbbell')return null;
     return tx.availableLoads;
   }
   function equipmentStep(exId,history,fallback){
@@ -15227,20 +15227,20 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   // Persistencia del entrenamiento activo frente a suspensión/cambio de ventana.
   const DRAFT_KEY='melqart_active_session_draft_v1';
   window.mq210PersistDraft=function(){
-    if(!activeSession){localStorage.removeItem(DRAFT_KEY);return;}
+    if(!activeSession){mqStorage.removeItem(DRAFT_KEY);return;}
     const payload={build:BUILD.version,savedAt:Date.now(),elapsed:Number(sesSeconds||activeSession.elapsed||0),session:activeSession};
-    try{localStorage.setItem(DRAFT_KEY,JSON.stringify(payload));}catch(e){console.warn('MELQART draft save',e);}
+    try{mqStorage.setItem(DRAFT_KEY,JSON.stringify(payload));}catch(e){console.warn('MELQART draft save',e);}
   };
   function restoreDraft(){
-    if(activeSession)return false;let d=null;try{d=JSON.parse(localStorage.getItem(DRAFT_KEY)||'null')}catch(e){}if(!d?.session)return false;
-    const age=Date.now()-Number(d.savedAt||0);if(age>1000*60*60*24*2){localStorage.removeItem(DRAFT_KEY);return false;}
+    if(activeSession)return false;let d=null;try{d=JSON.parse(mqStorage.getItem(DRAFT_KEY)||'null')}catch(e){}if(!d?.session)return false;
+    const age=Date.now()-Number(d.savedAt||0);if(age>1000*60*60*24*2){mqStorage.removeItem(DRAFT_KEY);return false;}
     activeSession=d.session;_iniciarTimerSesion();_sesAccum=Math.max(0,Number(d.elapsed||0));_sesStartTs=Date.now();sesSeconds=_sesAccum;renderTrain();showToast('Sesión en curso restaurada',2600,'ok');return true;
   }
   ['updateSet','toggleSet','addSetToEx','removeSetFromEx'].forEach(fn=>{
     const old=window[fn];if(typeof old!=='function')return;window[fn]=function(){const r=old.apply(this,arguments);setTimeout(mq210PersistDraft,0);return r;};
   });
   const oldStart=window.iniciarRutina;window.iniciarRutina=function(){const r=oldStart.apply(this,arguments);setTimeout(mq210PersistDraft,0);return r;};
-  const oldFinish210=window.finishSession;window.finishSession=function(){const r=oldFinish210.apply(this,arguments);setTimeout(()=>localStorage.removeItem(DRAFT_KEY),0);return r;};
+  const oldFinish210=window.finishSession;window.finishSession=function(){const r=oldFinish210.apply(this,arguments);setTimeout(()=>mqStorage.removeItem(DRAFT_KEY),0);return r;};
   document.addEventListener('visibilitychange',()=>{if(document.hidden)mq210PersistDraft();});
   window.addEventListener('pagehide',mq210PersistDraft);
   setInterval(()=>{if(activeSession)mq210PersistDraft();},15000);
@@ -15261,7 +15261,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
     ['ex_dominadas','ex_fondos'].forEach(id=>{if(!TAXONOMY[id]?.supportsExternalLoad)critical.push('external_load_'+id);});
     Object.keys(TAXONOMY).forEach(id=>{if(!(forge.exercises||[]).some(e=>cid(e.id)===id)&&id!=='ex_correr')warn.push('taxonomy_without_entity_'+id);});
     const duplicateIds=(forge.exercises||[]).map(e=>e.id).filter((id,i,a)=>a.indexOf(id)!==i);if(duplicateIds.length)critical.push('duplicate_exercise_ids');
-    return {build:BUILD,pass:critical.length===0,critical,warnings:warn,counts:{sessions:forge.sessions?.length||0,routines:forge.routines?.length||0,exercises:forge.exercises?.length||0},draftPresent:!!localStorage.getItem(DRAFT_KEY),taxonomyEntries:Object.keys(TAXONOMY).length};
+    return {build:BUILD,pass:critical.length===0,critical,warnings:warn,counts:{sessions:forge.sessions?.length||0,routines:forge.routines?.length||0,exercises:forge.exercises?.length||0},draftPresent:!!mqStorage.getItem(DRAFT_KEY),taxonomyEntries:Object.keys(TAXONOMY).length};
   };
 
   // Tests unitarios de reglas centrales (no alteran datos reales).
@@ -15417,7 +15417,7 @@ function mq217SetRIR(ei,si,value){
  apply2113();setTimeout(apply2113,1700);setTimeout(apply2113,4600);
 })();
 
-// MELQART 2.2.0 — persistent calendar and review workspace.
+// MELQART 2.2.1 — persistent calendar and review workspace.
 function mq220Day(value=new Date()){return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)?value:localDateStr(value);}
 function mq220Add(date,days){const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
 function mq220Week(plan,date=mq220Day()){if(!plan?.inicio)return null;return Math.max(0,Math.min(16,Math.floor((Date.parse(date)-Date.parse(plan.inicio))/604800000)+1));}
@@ -15434,16 +15434,16 @@ function mq220Stats(start,end){
  const weights=(forge.bodyMetrics||[]).filter(x=>x.date>=start&&x.date<=end).map(x=>({date:x.date,value:Number(x.peso??x.weight)})).filter(x=>x.value>0).sort((a,b)=>a.date.localeCompare(b.date));
  return {sessions:sessions.length,runs:runs.length,strength:sessions.filter(s=>s.exercises?.some(e=>e.sets?.some(t=>t.done&&Number(t.reps)>0))).length,km:Math.round(runs.reduce((a,b)=>a+b,0)*100)/100,longest:runs.length?Math.max(...runs):null,weightStart:weights[0]?.value??null,weightEnd:weights.at(-1)?.value??null};
 }
-function mq220Proposal(){const previous=(forge.planes||[]).filter(p=>p.estado==='finalizado').sort((a,b)=>b.inicio.localeCompare(a.inicio))[0];const start=mq220Day();return {schema:'melqart_recalibration_v1',id:'cycle_'+Date.now(),ciclo:Math.max(2,...(forge.planes||[]).map(p=>Number(p.ciclo)||0))+1,nombre:'Definición y rendimiento funcional',inicio:start,fin:mq220Add(start,111),totalSemanas:16,estado:'borrador',activo:false,previousId:previous?.id??null,baseline:previous?mq220Stats(previous.inicio,previous.fin):null,metas:{peso:94},pesoInicial:98.8,weeklyStructure:{lunes:'Tren Inferior A',martes:'Tren Superior A',miercoles:'Descanso',juevesAM:'Tren Inferior B',juevesPM:'Rodaje Regenerativo',viernes:'Tren Superior B',domingo:'Fondo Largo'},bloques:['Base y técnica','Desarrollo','Fuerza y capacidad','Consolidación'].map((nombre,i)=>({nombre,semInicio:i*4+1,semFin:i*4+4})),recommendations:['Mantener cargas comparables y revisar RIR antes de progresar','Mantener dos carreras semanales; revisar volumen y recuperación','Revisar pauta nutricional con profesional'],createdAt:Date.now()};}
+function mq220Proposal(){const previous=(forge.planes||[]).filter(p=>p.estado==='finalizado').sort((a,b)=>b.inicio.localeCompare(a.inicio))[0];const start=mq220Day();return {schema:'melqart_recalibration_v1',id:'cycle_'+Date.now(),ciclo:Math.max(2,...(forge.planes||[]).map(p=>Number(p.ciclo)||0))+1,nombre:'Definición y rendimiento funcional',inicio:start,fin:mq220Add(start,111),totalSemanas:16,estado:'borrador',activo:false,previousId:previous?.id??null,baseline:previous?mq220Stats(previous.inicio,previous.fin):null,metas:{peso:94},pesoInicial:98.8,weeklyStructure:{lunes:'Tren Inferior A',martes:'Tren Superior A',miercoles:'Carrera de calidad',juevesAM:'Tren Inferior B',juevesPM:'Rodaje Regenerativo',viernes:'Tren Superior B',domingo:'Fondo Largo'},bloques:['Base y técnica','Desarrollo','Fuerza y capacidad','Consolidación'].map((nombre,i)=>({nombre,semInicio:i*4+1,semFin:i*4+4})),recommendations:['Mantener cargas comparables y revisar RIR antes de progresar','Revisar las tres sesiones de carrera semanales; revisar volumen y recuperación','Revisar pauta nutricional con profesional'],createdAt:Date.now()};}
 function mq220Activate(draft){if(!draft||!draft.nombre||!/^\d{4}-\d{2}-\d{2}$/.test(draft.inicio)||mq220Add(draft.inicio,0)!==draft.inicio)throw Error('Fecha o nombre inválido');if(draft.inicio!==mq220Day())throw Error('Para activar, el inicio debe ser hoy');if((forge.planes||[]).some(p=>p.activo))throw Error('Ya existe un ciclo activo');if((forge.planes||[]).some(p=>p.id===draft.id))throw Error('Ciclo duplicado');const p={...draft,fin:mq220Add(draft.inicio,111),estado:'activo',activo:true,createdAt:Date.now()};forge.planes.push(p);mq220State().draft=null;saveDB();return p;}
 function mq220Esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function mq220Nutrition(date){return mq220State().nutrition.filter(p=>p.inicio<=date).sort((a,b)=>b.inicio.localeCompare(a.inicio))[0]||null;}
 function mq220Import(raw){const x=typeof raw==='string'?JSON.parse(raw):raw;const state=mq220State();if(!x||typeof x!=='object'||Array.isArray(x))throw Error('Objeto JSON requerido');if(x.schema==='melqart_recalibration_v1'||x.schema==='melqart_cycle_v1'){if(!x.nombre||!x.inicio)throw Error('Falta nombre o inicio');state.draft={...mq220Proposal(),...x,activo:false,estado:'borrador',totalSemanas:16,fin:mq220Add(x.inicio,111)};}else{const key={melqart_nutrition_plan_v1:'nutrition',melqart_health_record_v1:'health',melqart_recovery_v1:'recovery',melqart_assessment_v1:'reviews'}[x.schema];if(!key)throw Error('Esquema no admitido');const date=x.inicio||x.fecha;if(!date||mq220Add(date,0)!==date)throw Error('Fecha inválida');if(key==='nutrition'&&(!x.porciones||Object.values(x.porciones).some(v=>typeof v!=='number'||!Number.isFinite(v)||v<0)))throw Error('Porciones inválidas');if(state[key].some(y=>y.id===x.id&&x.id))throw Error('ID duplicado');state[key].push({...x,id:x.id||'record_'+Date.now()});}saveDB();}
 function mq220Export(){const data={schema:'melqart_workspace_v1',planes:forge.planes,workspace:mq220State()};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download='melqart-periodizacion.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 function mq220Open(){
- const state=mq220State(),active=(forge.planes||[]).find(p=>p.activo),draft=state.draft;let el=document.getElementById('mq220-panel');if(!el){el=document.createElement('dialog');el.id='mq220-panel';el.style.cssText='width:min(94vw,720px);max-height:85vh;overflow:auto;background:var(--bg);color:var(--ink);border:1px solid var(--border);border-radius:16px;padding:18px';document.body.appendChild(el);}
+ const state=mq220State(),active=(forge.planes||[]).find(p=>p.activo),draft=state.draft;let el=document.getElementById('mq220-panel');if(!el){el=document.createElement('dialog');el.id='mq220-panel';el.style.cssText='box-sizing:border-box;width:min(94vw,720px);max-width:94vw;max-height:85vh;overflow:auto;background:var(--bg);color:var(--ink);border:1px solid var(--border);border-radius:16px;padding:18px';document.body.appendChild(el);}
  const history=(forge.planes||[]).filter(p=>p.inicio).map(p=>{const end=p.fin||mq220Add(p.inicio,111);return `<details><summary>${mq220Esc(p.nombre)} · ${mq220Esc(p.estado||'histórico')} · ${p.inicio} — ${end}</summary>${[4,8,12,16].map(w=>{const a=mq220Add(p.inicio,(w-4)*7),b=mq220Add(p.inicio,w*7-1),s=mq220Stats(a,b);return `<p>Semanas ${w-3}–${w}: ${s.sessions} sesiones · ${s.km} km · peso ${s.weightEnd??'sin datos'} · ${mq220Day()>b?'cerrado':'en curso o futuro'}</p>`;}).join('')}</details>`;}).join('');
- el.innerHTML=`<button class="btn btn-s" onclick="this.closest('dialog').close()">Cerrar</button><h2>Periodización · 2.2.0</h2><p>${active?mq220Esc(active.nombre)+' · semana '+mq220Week(active)+'/16':'Periodo de transición · sin ciclo activo'}</p>${history}<hr>${draft?`<h3>Propuesta editable</h3><label>Nombre <input id="mq220-name" value="${mq220Esc(draft.nombre)}"></label><label>Inicio <input id="mq220-start" type="date" value="${mq220Esc(draft.inicio)}"></label><label>Peso objetivo <input id="mq220-goal" type="number" step="0.1" value="${mq220Esc(draft.metas?.peso??'')}"></label><p>${mq220Esc(JSON.stringify(draft.baseline))}</p><p>${mq220Esc(draft.recommendations?.join(' · '))}</p><button class="btn btn-s" onclick="mq220SaveDraft(false)">Guardar borrador</button><button class="btn btn-s" onclick="mq220SaveDraft(true)">Activar hoy</button>`:'<button class="btn btn-s" onclick="mq220State().draft=mq220Proposal();saveDB();mq220Open()">Proponer siguiente ciclo</button>'}<hr><h3>Registros complementarios</h3><p>Pautas: ${state.nutrition.length} · Salud: ${state.health.length} · Recuperación: ${state.recovery.length} · Evaluaciones: ${state.reviews.length}</p><textarea id="mq220-json" rows="7" style="width:100%" placeholder="Pegar JSON de pauta, salud, recuperación o evaluación"></textarea><button class="btn btn-s" onclick="mq220ImportUI()">Validar e importar</button><button class="btn btn-s" onclick="mq220Export()">Exportar periodización</button>`;
+ el.innerHTML=`<button class="btn btn-s" onclick="this.closest('dialog').close()">Cerrar</button><h2>Periodización · 2.2.1</h2><p>${active?mq220Esc(active.nombre)+' · semana '+mq220Week(active)+'/16':'Periodo de transición · sin ciclo activo'}</p>${history}<hr>${draft?`<h3>Propuesta editable</h3><label>Nombre <input id="mq220-name" value="${mq220Esc(draft.nombre)}"></label><label>Inicio <input id="mq220-start" type="date" value="${mq220Esc(draft.inicio)}"></label><label>Peso objetivo <input id="mq220-goal" type="number" step="0.1" value="${mq220Esc(draft.metas?.peso??'')}"></label><p>${draft.baseline?`${draft.baseline.sessions} sesiones · ${draft.baseline.km} km · peso inicial ${draft.baseline.weightStart??'—'} · peso final ${draft.baseline.weightEnd??'—'}`:'Sin ciclo anterior comparable'}</p><p>${mq220Esc(draft.recommendations?.join(' · '))}</p><button class="btn btn-s" onclick="mq220SaveDraft(false)">Guardar borrador</button><button class="btn btn-s" onclick="mq220SaveDraft(true)">Activar hoy</button>`:'<button class="btn btn-s" onclick="mq220State().draft=mq220Proposal();saveDB();mq220Open()">Proponer siguiente ciclo</button>'}<hr><h3>Registros complementarios</h3><p>Pautas: ${state.nutrition.length} · Salud: ${state.health.length} · Recuperación: ${state.recovery.length} · Evaluaciones: ${state.reviews.length}</p><textarea id="mq220-json" rows="7" style="width:100%" placeholder="Pegar JSON de pauta, salud, recuperación o evaluación"></textarea><button class="btn btn-s" onclick="mq220ImportUI()">Validar e importar</button><button class="btn btn-s" onclick="mq220Export()">Exportar periodización</button>`;
  if(!el.open)el.showModal();
 }
 function mq220SaveDraft(activate){try{const d=mq220State().draft;d.nombre=document.getElementById('mq220-name').value.trim();d.inicio=document.getElementById('mq220-start').value;d.fin=mq220Add(d.inicio,111);const goal=document.getElementById('mq220-goal').value;d.metas={...d.metas,peso:goal?Number(goal):null};if(activate){if(!confirm('¿Activar este ciclo de 16 semanas?'))return;mq220Activate(d);}else saveDB();mq220Open();mq220Banner();}catch(e){alert(e.message);}}
@@ -15455,7 +15455,7 @@ function mq220Banner(){mq220State();const host=document.getElementById('home-pla
  const oldHome=window.renderHome;window.renderHome=function(){mq220State();const r=oldHome.apply(this,arguments);setTimeout(mq220Banner,0);return r;};
  const oldWeek=semanaActualPlan;semanaActualPlan=function(p){return p?mq220Week(p):null;};
  const oldFinish=window.finishSession;window.finishSession=function(){if(typeof activeSession!=='undefined'&&activeSession){const date=activeSession.actualDate||mq220Day(activeSession.date||new Date());const p=mq220CycleAt(date);activeSession.cycleId=p?.id??null;activeSession.cycleWeek=p?mq220Week(p,date):null;}return oldFinish.apply(this,arguments);};
- const build=Object.freeze({...window.MELQART_BUILD,version:'2.2.0',basedOn:'2.1.13'});window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function version(){document.title='MELQART 2.2.0';const e=document.getElementById('um-version');if(e)e.textContent='2.2.0';}
+ const build=Object.freeze({...window.MELQART_BUILD,version:'2.2.1',basedOn:'2.2.0'});window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
+ function version(){document.title='MELQART 2.2.1';const e=document.getElementById('um-version');if(e)e.textContent='2.2.1';}
  mq220State();version();setTimeout(()=>{version();mq220Banner();},4800);setTimeout(mq220Banner,100);setInterval(mq220Banner,60000);
 })();

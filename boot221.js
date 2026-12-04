@@ -1,0 +1,2 @@
+window.mqOnReady=fn=>{try{fn()}catch(e){console.error('MELQART inicio',e)}};
+(async()=>{try{await window.mqStorageReady;for(const old of document.querySelectorAll('script[type="text/melqart"]')){const s=document.createElement('script');if(old.dataset.src){s.src=old.dataset.src;await new Promise((ok,bad)=>{s.onload=ok;s.onerror=bad;document.head.append(s);});}else{s.textContent=old.textContent;document.head.append(s);}}}catch(e){console.error(e);alert('No se pudo iniciar MELQART de forma segura: '+e.message);}})();

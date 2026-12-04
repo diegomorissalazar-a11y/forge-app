@@ -235,8 +235,8 @@
   <div id="food-pauta" class="tab-panel" style="padding:16px">
     <div class="card" style="margin-bottom:12px">
       <div style="font-family:var(--fd);font-size:17px;font-weight:700;margin-bottom:10px">▤ Porciones diarias</div>
-      <div style="font-size:11px;color:var(--ink3);margin-bottom:10px;font-style:italic">Pauta RO.NUTRIDEPORTIVA</div>
-      <div id="food-porciones"></div>
+      <div style="font-size:11px;color:var(--ink3);margin-bottom:10px;font-style:italic"><span id="mq221-plan-label">Pauta nutricional</span></div>
+      <div id="mq221-plan-controls"></div><div id="food-porciones"></div>
     </div>
     <div class="card">
       <div style="font-family:var(--fd);font-size:17px;font-weight:700;margin-bottom:10px">▦ Menú semanal</div>
@@ -256,7 +256,7 @@
     <button class="tab-btn"   onclick="switchPerfilTab('plan',this)">Plan</button>
     <button class="tab-btn"   onclick="switchPerfilTab('logros',this)">Logros</button>
   </div>
-  <div id="perfil-habitos" class="tab-panel on" style="padding:16px"></div>
+  <div id="mq221-data-controls" style="padding:8px 16px"></div><div id="perfil-habitos" class="tab-panel on" style="padding:16px"></div>
   <div id="perfil-plan"    class="tab-panel" style="padding:16px"></div>
   <div id="perfil-logros"  class="tab-panel" style="padding:16px"></div>
 </div>
@@ -780,8 +780,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
-<script src="app.js?v=220"></script>
-<script>
+<script src="storage221.js?v=221"></script>
+<script type="text/melqart" data-src="app.js?v=221"></script>
+<script type="text/melqart">
 /* ================================================================
    MELQART v149 — WHEEL PICKER + TOOLTIP FIX + MUSCULAR EN %
    ================================================================ */
@@ -1123,7 +1124,7 @@
    Flujo 3 pasos: Resumen → Categoría → Métrica + Wheel pickers iOS
    Estilo fenicio: colores var(--orange), var(--ink), var(--bg3)
    ================================================================ */
-document.addEventListener('DOMContentLoaded', function(){
+mqOnReady(function(){
   function waitFor(check, fn){ if(check()) fn(); else setTimeout(()=>waitFor(check,fn),80); }
 
   waitFor(
@@ -1411,7 +1412,7 @@ document.addEventListener('DOMContentLoaded', function(){
           const metricas = cat.metricas;
           const conDato = metricas.filter(k=> getValForDate(k, window.medFechaActual)!=null).length;
           const sub = conDato>0 ? conDato+'/'+metricas.length+' registradas' : 'Sin datos para hoy';
-          return '<button class="mv3-cat" onclick="window._mv3Cat(''+cat.id+')">'
+          return '<button class="mv3-cat" onclick="window._mv3Cat(\''+cat.id+'\')">'
             +'<div class="mv3-cat-left">'
             +'<div class="mv3-cat-icon">'+cat.icon+'</div>'
             +'<div><div class="mv3-cat-label">'+cat.label+'</div>'
@@ -1449,7 +1450,7 @@ document.addEventListener('DOMContentLoaded', function(){
         if(!cat){ window.medPaso='cat'; return renderMedModal(); }
         document.getElementById('med-modal-title').textContent=cat.label;
 
-        const back='<button class="mv3-back" onclick="window.medPaso='cat';renderMedModal()">'
+        const back='<button class="mv3-back" onclick="window.medPaso=\'cat\';renderMedModal()">'
           +'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>'
           +' Categorías</button>';
 
@@ -1467,7 +1468,7 @@ document.addEventListener('DOMContentLoaded', function(){
           } else {
             subTxt='Sin registros';
           }
-          return '<button class="mv3-met'+(hasVal?' has-val':'')+'" onclick="window._mv3Metric(''+key+')">'
+          return '<button class="mv3-met'+(hasVal?' has-val':'')+'" onclick="window._mv3Metric(\''+key+'\')">'
             +'<div style="flex:1;min-width:0">'
             +'<div class="mv3-met-name">'+mDef.label+'</div>'
             +'<div class="mv3-met-val '+(hasVal?'ok':'empty')+'">'+subTxt+'</div>'
@@ -1495,7 +1496,7 @@ document.addEventListener('DOMContentLoaded', function(){
         const valActual=getValForDate(window.medKeyActual,window.medFechaActual);
         const hasVal=valActual!=null;
 
-        const back='<button class="mv3-back" onclick="window.medPaso='met';renderMedModal()">'
+        const back='<button class="mv3-back" onclick="window.medPaso=\'met\';renderMedModal()">'
           +'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>'
           +' '+catLabel+'</button>';
 
@@ -1587,7 +1588,7 @@ document.addEventListener('DOMContentLoaded', function(){
       const isOpen=window._bodyAccState?.['contornos']||false;
       const subStr=[cintura!=null?'Cintura '+cintura:'',cadera!=null?'Cadera '+cadera:'',biceps!=null?'Bíceps '+biceps:''].filter(Boolean).join(' · ')||'Sin datos';
       const html='<div id="contornos-acc-card" class="body-acc-card">'
-        +'<div class="acc-head" onclick="window._bodyAccState=window._bodyAccState||{};window._bodyAccState['contornos']=!window._bodyAccState['contornos'];document.getElementById('contornos-acc-body').style.display=window._bodyAccState['contornos']?'block':'none';this.querySelector('.acc-chevron').style.transform=window._bodyAccState['contornos']?'rotate(180deg)':'';">'
+        +`<div class="acc-head" onclick="window._bodyAccState=window._bodyAccState||{};window._bodyAccState['contornos']=!window._bodyAccState['contornos'];document.getElementById('contornos-acc-body').style.display=window._bodyAccState['contornos']?'block':'none';this.querySelector('.acc-chevron').style.transform=window._bodyAccState['contornos']?'rotate(180deg)':'';">`
         +'<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:700;color:var(--ink)">Perímetros</div>'
         +'<div style="font-size:11px;color:var(--ink3);margin-top:2px">'+subStr+'</div></div>'
         +'<svg class="acc-chevron" viewBox="0 0 24 24" style="width:18px;height:18px;stroke:var(--ink3);fill:none;stroke-width:2;flex-shrink:0;transition:transform .2s;transform:'+(isOpen?'rotate(180deg)':'')+'"><polyline points="6 9 12 15 18 9"/></svg>'
@@ -1606,7 +1607,7 @@ document.addEventListener('DOMContentLoaded', function(){
 
 /* MELQART v165: parches antiguos de audio/bilateral retirados; lógica consolidada en app.js. */
 </script>
-<script>
+<script type="text/melqart">
 /* ================================================================
    MELQART v161 — FIXES
    1. Botón Plan: sincroniza mobile slot correctamente con onclick
@@ -1614,7 +1615,7 @@ document.addEventListener('DOMContentLoaded', function(){
    3. Contornos: garantiza que cintura/cadera/bíceps estén en
       MED_METRICAS antes de que installMedModal los lea
    ================================================================ */
-document.addEventListener('DOMContentLoaded', function(){
+mqOnReady(function(){
 
   // ── Fix 3: asegurar contornos en MED_METRICAS ANTES de v155 ──
   // Se ejecuta en DOMContentLoaded junto con installMedModal;
@@ -1726,7 +1727,7 @@ document.addEventListener('DOMContentLoaded', function(){
 
 });
 </script>
-<script>
+<script type="text/melqart">
 /* v145 — mobile topbar sync */
 (function(){
   const sectionNames = {
@@ -1781,14 +1782,14 @@ document.addEventListener('DOMContentLoaded', function(){
 </script>
 
 <!-- v160 — SYNC NUTRICIÓN: incluye ff_* en Firebase -->
-<script>
+<script type="text/melqart">
 /* ================================================================
    MELQART v160 — SYNC NUTRICIÓN
    Parcha doGuardarNube y doCargarNube para incluir los datos ff_*
-   (nutrición diaria) que hasta ahora quedaban solo en localStorage.
+   (nutrición diaria) que hasta ahora quedaban solo en mqStorage.
    También añade botón de sync rápido en el mobile-topbar.
    ================================================================ */
-document.addEventListener('DOMContentLoaded', function(){
+mqOnReady(function(){
   function waitFor(check, fn){ if(check()) fn(); else setTimeout(()=>waitFor(check,fn),80); }
 
   waitFor(
@@ -1801,10 +1802,10 @@ document.addEventListener('DOMContentLoaded', function(){
     // ── helpers ff_* ─────────────────────────────────────────────
     function recogerNutricion(){
       const obj = {};
-      for(let i=0; i<localStorage.length; i++){
-        const k = localStorage.key(i);
+      for(let i=0; i<mqStorage.length; i++){
+        const k = mqStorage.key(i);
         if(k && k.startsWith('ff_')){
-          try{ obj[k] = JSON.parse(localStorage.getItem(k)); }catch{}
+          try{ obj[k] = JSON.parse(mqStorage.getItem(k)); }catch{}
         }
       }
       return obj;
@@ -1815,13 +1816,13 @@ document.addEventListener('DOMContentLoaded', function(){
       let count = 0;
       Object.entries(obj).forEach(([k,v])=>{
         if(!k.startsWith('ff_')) return;
-        const localRaw = localStorage.getItem(k);
+        const localRaw = mqStorage.getItem(k);
         let localObj = null;
         try{ localObj = localRaw ? JSON.parse(localRaw) : null; }catch{}
         const tsRemoto = v?._ts || 0;
         const tsLocal  = localObj?._ts || 0;
         if(!localObj || tsRemoto > tsLocal){
-          localStorage.setItem(k, JSON.stringify(v));
+          mqStorage.setItem(k, JSON.stringify(v));
           count++;
         }
       });
@@ -1934,14 +1935,14 @@ document.addEventListener('DOMContentLoaded', function(){
 </script>
 
 <!-- v157 — POST-SESION TROTE: campos separados con selects nativos iOS -->
-<script>
+<script type="text/melqart">
 /* ================================================================
    MELQART v157 — MODAL POST-SESION TROTE
    Reemplaza abrirPostSesion para sesiones cardio: campos separados
    por tipo (horas/min/seg, km/m, FC, kcal, pasos, fecha).
    Para sesiones de fuerza mantiene el comportamiento original.
    ================================================================ */
-document.addEventListener('DOMContentLoaded', function(){
+mqOnReady(function(){
   function waitFor(check, fn){ if(check()) fn(); else setTimeout(()=>waitFor(check,fn),80); }
 
   waitFor(
@@ -2153,7 +2154,7 @@ document.addEventListener('DOMContentLoaded', function(){
 </script>
 
 <!-- v163 — EXPORTAR: + contexto (objetivo peso, plan vigente, pauta nutricional) -->
-<script>
+<script type="text/melqart">
 (function(){
   function patchExport(){
     if(typeof window.exportarSemana !== 'function'){ setTimeout(patchExport,80); return; }
@@ -2316,7 +2317,7 @@ document.addEventListener('DOMContentLoaded', function(){
       while(cur<=domingo){
         const key=isoDate(cur);
         let fdd=null;
-        try{ const raw=localStorage.getItem('ff_'+key); if(raw) fdd=JSON.parse(raw); }catch{}
+        try{ const raw=mqStorage.getItem('ff_'+key); if(raw) fdd=JSON.parse(raw); }catch{}
         if(fdd){
           const vasos=fdd.aguaVasosHoy||fdd.agua||0;
           const comidasOk=Object.values(fdd.comidas||{}).filter(c=>c.completada).length;
@@ -2374,7 +2375,7 @@ document.addEventListener('DOMContentLoaded', function(){
       while(curRec<=domingo){
         const key=isoDate(curRec);
         let fdd=null;
-        try{ const raw=localStorage.getItem('ff_'+key); if(raw) fdd=JSON.parse(raw); }catch{}
+        try{ const raw=mqStorage.getItem('ff_'+key); if(raw) fdd=JSON.parse(raw); }catch{}
         if(fdd && (typeof fdd.creatina!=='undefined' || fdd.sueno)){
           const total=parseInt(fdd.sueno?.totalMinutos||0,10)||0;
           const sh=Math.floor(total/60), sm=total%60;
@@ -2429,5 +2430,8 @@ document.addEventListener('DOMContentLoaded', function(){
   patchExport();
 })();
 </script>
+<script type="text/melqart" data-src="plan221.js?v=221"></script>
+<script type="text/melqart" data-src="release221.js?v=221"></script>
+<script src="boot221.js?v=221"></script>
 </body>
 </html>

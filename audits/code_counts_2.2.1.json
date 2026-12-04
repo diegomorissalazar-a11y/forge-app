@@ -1,0 +1,53 @@
+{
+  "method": "unique lexical names, same regex as 2.2.0; app.js plus new JS modules, excludes inline scripts",
+  "base": {
+    "functions": 911,
+    "variables": 1256
+  },
+  "new": {
+    "functions": 945,
+    "variables": 1276
+  },
+  "delta": {
+    "functions": 34,
+    "variables": 20
+  },
+  "removedFunctions": [],
+  "addedFunctions": [
+    "mq221ActivatePlan",
+    "mq221Backup",
+    "mq221CommitMeal",
+    "mq221DayData",
+    "mq221Dialog",
+    "mq221EditMeal",
+    "mq221Hash",
+    "mq221ImportOpen",
+    "mq221Install",
+    "mq221MealCards",
+    "mq221Med",
+    "mq221Medication",
+    "mq221Menu",
+    "mq221Plan",
+    "mq221Plans",
+    "mq221PortText",
+    "mq221Preview",
+    "mq221Refresh",
+    "mq221Restore",
+    "mq221RestoreOpen",
+    "mq221SaveDay",
+    "mq221Totals",
+    "mq221Usage",
+    "mq221UsageOpen",
+    "mq221UseIdea",
+    "mq221Validate",
+    "mq221Variant",
+    "mq221VariantOpen",
+    "mq221Water",
+    "mq221WaterHTML",
+    "owns",
+    "validPorts",
+    "warn",
+    "write"
+  ],
+  "inlineScriptsChecked": 6
+}
