@@ -2687,3 +2687,14 @@ td, th {
 /* MELQART 2.1.0 — recomendación de fuerza */
 .mq210-rec-btn:active{background:var(--bg4)!important}
 #mq221-dialog,#mq220-panel{box-sizing:border-box;width:min(94vw,680px);max-width:94vw;max-height:86vh;overflow:auto;overflow-wrap:anywhere;background:var(--bg);color:var(--ink);border:1px solid var(--border);border-radius:16px;padding:16px;margin:auto}#mq221-dialog::backdrop,#mq220-panel::backdrop{background:#0005}#mq221-dialog input,#mq221-dialog textarea,#mq221-dialog select{max-width:100%;color:var(--ink);background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:6px}#mq221-dialog p,#food-porciones p,#food-menu-sem p{margin:8px 0}#mq221-data-controls,#mq221-plan-controls{display:flex;flex-wrap:wrap;gap:6px}#mq221-dialog .btn{margin:4px 0}
+
+/* 2.2.2: restore compact daily controls */
+.mq-water-creatine-row{grid-template-columns:repeat(2,minmax(0,1fr));}
+.mq-water-creatine-row>#home-water-today{grid-column:1/-1;}
+#home-metformina:not([hidden]){display:flex;min-width:0;}
+.mq222-med-note{font-size:10px;color:var(--ink3);text-align:center;display:block;margin-top:5px;}
+.mq222-cups{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0;}
+.mq222-cups button{border:0;background:none;cursor:pointer;min-width:30px;min-height:32px;}
+.mq222-water-track{height:5px;background:var(--bg3);border-radius:8px;overflow:hidden;margin:6px 0;}
+.mq222-water-track span{display:block;height:100%;background:var(--teal);}
+.mq222-water-actions{display:flex;gap:8px;margin-top:8px;}
