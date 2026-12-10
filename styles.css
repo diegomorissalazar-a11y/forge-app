@@ -2698,3 +2698,8 @@ td, th {
 .mq222-water-track{height:5px;background:var(--bg3);border-radius:8px;overflow:hidden;margin:6px 0;}
 .mq222-water-track span{display:block;height:100%;background:var(--teal);}
 .mq222-water-actions{display:flex;gap:8px;margin-top:8px;}
+
+.mq223-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:8px}.mq223-actions button{white-space:nowrap;padding:7px 10px;font-size:12px;min-height:36px}.mq222-water-actions{flex-wrap:wrap}
+
+/* 2.2.4: original selectable glass icon, generous touch target. */
+.mq222-cups{gap:3px;align-items:center}.mq222-cups button{display:inline-flex;align-items:center;justify-content:center;padding:2px;min-width:32px;min-height:44px;touch-action:manipulation}.mq222-cups button[aria-pressed="false"]{opacity:.65}.mq222-cups button:focus-visible{outline:2px solid var(--teal);border-radius:5px}.mq222-water-actions{align-items:center;justify-content:space-between}
