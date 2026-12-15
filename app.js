@@ -43,7 +43,7 @@ function mq2110History(id,filtro){
  let rows=mq2110Rows(id);const months=({'3m':3,'6m':6,'12m':12})[filtro];
  if(months){const cutoff=new Date();cutoff.setMonth(cutoff.getMonth()-months);rows=rows.filter(r=>r.date>=cutoff.getTime());}
  const buttons=['3m','6m','12m','todo'].map(f=>`<button class="btn btn-s" onclick="setProgAccFiltro('${mq2110Canonical(id)}','${f}')">${f}</button>`).join('');
- return `<div style="display:flex;gap:6px;padding:10px 0">${buttons}</div><div style="font-size:12px">Carga externa: negativa = asistencia; 0 = libre; positiva = lastre.</div>`+rows.slice().reverse().map(r=>`<div style="padding:10px 0;border-bottom:1px solid var(--border)"><strong>${localDateStr(r.date)}</strong>${r.sets.map((st,i)=>`<div>Serie ${i+1}: ${mq2110SetText(st)}${st.rir!=null?' · RIR '+Number(st.rir):''}</div>`).join('')}</div>`).join('')+(rows.length?'':'<p>Sin series completadas en este período.</p>');
+ return `<div style="display:flex;gap:6px;padding:10px 0">${buttons}</div><div style="font-size:12px">Carga externa: negativa = asistencia; 0 = libre; positiva = lastre.</div>`+rows.slice().reverse().map(r=>`<div style="padding:10px 0;border-bottom:1px solid var(--border)"><strong>${localDateStr(r.date)}</strong>${r.sets.map((st,i)=>`<div>Serie ${i+1}: ${mq2110SetText(st)}</div>`).join('')}</div>`).join('')+(rows.length?'':'<p>Sin series completadas en este período.</p>');
 }
 
 // Explicit execution mode, scoped to session and routine; legacy bilateral=true means separate sides.
@@ -2483,7 +2483,7 @@ function renderSexBlock(ex,ei){
     .filter(s=>s.exercises?.some(x=>x.exId===ex.exId))
     .sort((a,b)=>b.date-a.date)[0];
   const ultEx=ultsesion?.exercises?.find(x=>x.exId===ex.exId);
-  const ultSets=(ultEx?.sets||[]).filter(s=>s.done&&(s.weight||s.distance||s.time));
+  const ultSets=(ultEx?.sets||[]).filter(s=>s.done&&(Number(s.reps)>0||s.weight||s.distance||s.time||s.durationSeconds));
 
   // Texto resumen para cardio
   let ultCardioStr='';
@@ -15038,7 +15038,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   function exposureFromSession(s,ex){
     const id=cid(ex.exId);
     const metric=TAXONOMY[id]?.metric||'weight';
-    const done=(ex.sets||[]).filter(st=>st.done===true && (n(st.reps)!=null || loadForSet(st,id)!=null || n(st.durationSeconds)!=null || st.time)).map(st=>({...st,rir:st.rir==null||st.rir===''?2:st.rir}));
+    const done=(ex.sets||[]).filter(st=>st.done===true && (n(st.reps)!=null || loadForSet(st,id)!=null || n(st.durationSeconds)!=null || st.time));
     if(!done.length)return null;
     const loads=done.map(st=>loadForSet(st,id)).filter(v=>v!=null);
     const reps=done.map(st=>n(st.reps)).filter(v=>v!=null);
@@ -15088,42 +15088,40 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   }
   function evaluateExercise(exId,routine){
     const id=cid(exId),tx=progressionTaxonomy(id),cfg=planForExercise(exId,routine);
-    const hist=historyFor(id,8,routine),last=hist.at(-1);
+    const hist=historyFor(id,5,routine),last=hist.at(-1);
     const explicit=routine?.exercisePlan?.[id]?.progressionRepRange;
     const range=Array.isArray(explicit)&&explicit.length===2?explicit:PROGRESSION_RANGES2111[id]||cfg.repRange||[5,8];
-    const result={exerciseId:id,name:getEx(id)?.name||getEx(exId)?.name||id,status:'SIN_DATOS',decision:'maintain',confidence:'baja',targetLoad:null,targetReps:range[0],targetSets:cfg.sets,targetRIR:2,repRange:range,evidence:[],history:hist.map(x=>({date:x.date,load:x.load,reps:x.reps,sets:x.sets})),cycle:routine?.cycle??null};
+    const result={exerciseId:id,name:getEx(id)?.name||getEx(exId)?.name||id,status:'SIN_DATOS',decision:'maintain',confidence:'baja',targetLoad:null,targetReps:range[0],targetSets:cfg.sets,repRange:range,evidence:[],history:hist.map(x=>({date:x.date,load:x.load,reps:x.reps,sets:x.sets})),cycle:routine?.cycle??null};
     if(tx.metric==='load_duration'){result.targetReps=null;result.repRange=null;result.durationRangeSeconds=[30,45];result.targetDurationSeconds=last?.minDurationSeconds||30;}
     if(id==='ex_saltos_cajon'||getEx(id)?.type==='plyo'){
-      result.status='CALIDAD';result.targetLoad=null;result.targetReps=4;result.targetRIR=null;
+      result.status='CALIDAD';result.targetLoad=null;result.targetReps=4;
       result.targetRepsBySet=Array.from({length:cfg.sets||2},()=>4);
       result.evidence.push('Potencia: 3–5 saltos de calidad; detener si cae la ejecución. Sin incremento automático de peso o repeticiones.');return result;
     }
     if(!last){result.evidence.push('Sin histórico comparable: registrar una primera exposición, sin inventar carga.');return result;}
     result.targetLoad=last.load;result.daysSinceLastExposure=dayDiff(last.date,today());result.confidence='media';result.status='CONSOLIDANDO';
-    const expected=cfg.sets||last.sets;
-    function qualifies(x){return x.sets===expected && x.rawSets.every(st=>st.done===true && Number(st.reps)>=range[1] && st.rir!=null && st.rir!=='' && Number(st.rir)>=2 && same(loadForSet(st,id),last.load));}
-    const complete=last.sets===expected && last.rawSets.every(st=>st.done===true);
-    const knownRIR=complete && last.rawSets.every(st=>st.rir!=null && st.rir!=='' && Number.isFinite(Number(st.rir)));
-    const safe=knownRIR && last.rawSets.every(st=>Number(st.rir)>=2);
+    const expected=cfg.sets||Number(last.prescription?.targetSets)||Math.max(...hist.map(x=>x.sets));result.targetSets=expected;
+    function qualifies(x){return x.sets===expected && x.rawSets.every(st=>st.done===true && Number(st.reps)>=range[1] && same(loadForSet(st,id),last.load));}
+    const complete=last.sets>=expected && last.rawSets.slice(0,expected).every(st=>st.done===true && Number(st.reps)>0 && same(loadForSet(st,id),last.load));
     const recent=hist.slice(-2),days=result.daysSinceLastExposure;
     const gap=hist.length>=2?dayDiff(hist.at(-2).date,last.date):0;
-    if(days>14 || gap>14){
-      result.decision='reentry';result.status='REENTRADA';result.targetRIR=3;
+    if(days>14){
+      result.decision='reentry';result.status='REENTRADA';
       if(days>21 && tx.metric!=='external_load' && last.load!=null)result.targetLoad=equipmentTarget(id,last.load,last.load*.925,'reentry');
       result.evidence.push('Adaptación tras interrupción: no subir carga; volver a consolidar dos exposiciones comparables.');
     }else if(tx.metric==='load_duration'){
       result.evidence.push('Mantener carga y segundos con buena postura; no convertir duración en repeticiones.');
-    }else if(!complete || !knownRIR || !safe){
-      result.evidence.push(!complete?'Faltan series objetivo completadas.':!knownRIR?'RIR 2 por defecto; revisar el valor registrado.':'Margen inferior a RIR 2: no aumentar carga ni repeticiones.');
+    }else if(!complete){
+      result.decision='repeat';result.evidence.push('Faltan series completas a la carga objetivo; repetir prescripción.');
     }else if(recent.length===2 && recent.every(qualifies)){
       const step=equipmentStep(id,hist,cfg.loadStep),next=step?equipmentTarget(id,last.load,last.load+step,'increase_load'):null;
       const effective=tx.metric==='external_load'?(last.bodyWeightKg!=null?last.bodyWeightKg+last.load:null):last.load;
       const relative=next!=null && effective>0?(next-last.load)/effective:null;
       if(next!=null && relative!=null && relative<=.10){
-        result.targetLoad=next;result.targetReps=range[0];result.decision='increase_load';result.status='PROGRESANDO';result.evidence.push('Dos exposiciones completas al techo del rango y RIR ≥2.');
+        result.targetLoad=next;result.targetReps=range[0];result.decision='increase_load';result.status='PROGRESANDO';result.evidence.push('Dos exposiciones completas al techo del rango.');
       }else result.evidence.push(next==null?'No hay siguiente carga disponible confirmada.':'Salto superior al 10% o sin referencia suficiente: mantener carga; no forzar ni ampliar automáticamente el rango del ciclo.');
     }else{
-      result.decision='increase_reps';result.evidence.push('Mantener carga; avanzar una repetición en TODAS las series solo al completar la meta anterior con RIR 2.');
+      result.decision='increase_reps';result.evidence.push('Mantener carga; avanzar una repetición en TODAS las series solo al completar la meta anterior.');
     }
     if(tx.metric!=='load_duration'){
       const prescribed=Number(last.prescription?.targetReps);
@@ -15131,9 +15129,9 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
       let target=Math.min(range[1],Math.max(range[0],priorTarget));
       if(result.decision==='increase_load'||result.decision==='reentry')target=range[0];
       else if(result.decision==='increase_reps'){
-        const achieved=complete&&last.rawSets.every(st=>Number(st.reps)>=target);
+        const achieved=complete&&last.rawSets.slice(0,expected).every(st=>Number(st.reps)>=target);
         if(achieved && target<range[1])target++;
-        else result.decision='maintain';
+        else {result.decision=achieved?'maintain':'repeat';result.evidence=['Consolidar o repetir la meta anterior antes de progresar.'];}
       }
       result.targetReps=target;
       result.targetRepsBySet=Array.from({length:expected},()=>target);
@@ -15166,7 +15164,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   window.mq210OpenRoutineRecommendation=function(routineId){
     const rec=evaluateRoutine(routineId);if(!rec)return;window.mq217Preview=JSON.parse(JSON.stringify(rec));
     document.getElementById('mq210-rec-modal')?.remove();
-    const rows=rec.items.map(x=>`<div style="padding:12px 0;border-bottom:1px solid var(--border)"><div style="display:flex;justify-content:space-between;gap:8px"><strong>${x.name}</strong><span style="font-size:10px;font-weight:800;color:var(--p)">${decisionLabel(x.decision)}</span></div><div style="font-size:13px;margin-top:5px;color:var(--ink2)">${fmtLoad(x.targetLoad,x.exerciseId)} · ${x.targetDurationSeconds!=null?fmtTimeStr(x.targetDurationSeconds):(x.targetRepsBySet?.join(' / ')??x.targetReps??'—')+' reps · RIR '+(x.targetRIR??2)}${x.repRange?` · rango ${x.repRange[0]}–${x.repRange[1]}`:x.durationRangeSeconds?' · referencia 30–45 s':''}${x.targetSets?` · ${x.targetSets} series`:''}</div><div style="font-size:10px;color:var(--ink3);margin-top:4px">${x.evidence.join(' ')}</div></div>`).join('');
+    const rows=rec.items.map(x=>`<div style="padding:12px 0;border-bottom:1px solid var(--border)"><div style="display:flex;justify-content:space-between;gap:8px"><strong>${x.name}</strong><span style="font-size:10px;font-weight:800;color:var(--p)">${decisionLabel(x.decision)}</span></div><div style="font-size:13px;margin-top:5px;color:var(--ink2)">${fmtLoad(x.targetLoad,x.exerciseId)} · ${x.targetDurationSeconds!=null?fmtTimeStr(x.targetDurationSeconds):(x.targetRepsBySet?.join(' / ')??x.targetReps??'—')+' reps'}${x.repRange?` · rango ${x.repRange[0]}–${x.repRange[1]}`:x.durationRangeSeconds?' · referencia 30–45 s':''}${x.targetSets?` · ${x.targetSets} series`:''}</div><div style="font-size:10px;color:var(--ink3);margin-top:4px">${x.evidence.join(' ')}</div></div>`).join('');
     const bg=document.createElement('div');bg.id='mq210-rec-modal';bg.className='modal-bg on';bg.innerHTML=`<div class="modal"><div class="modal-handle"></div><div class="modal-head"><div><div class="modal-title">Recomendación de hoy</div><div style="font-size:10px;color:var(--ink3);margin-top:2px">${rec.routineName} · ${rec.state}</div></div><button class="bicon" onclick="document.getElementById('mq210-rec-modal')?.remove()">×</button></div><div class="modal-body">${rows}<button class="btn btn-p" style="margin-top:16px" onclick="document.getElementById('mq210-rec-modal')?.remove();mq210StartRecommended('${routineId}')">▶ Iniciar con recomendación</button></div></div>`;
     bg.addEventListener('click',e=>{if(e.target===bg)bg.remove()});document.body.appendChild(bg);
   };
@@ -15177,13 +15175,13 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
     activeSession.recommendationGeneratedAt=rec.generatedAt;
     (activeSession.exercises||[]).forEach(ex=>{
       const item=rec.items.find(x=>x.exerciseId===cid(ex.exId));if(!item)return;
-      ex.prescription={decision:item.decision,targetLoad:item.targetLoad,targetReps:item.targetReps,targetRepsBySet:item.targetRepsBySet??null,targetRIR:item.targetRIR??null,repRange:item.repRange??null,durationRangeSeconds:item.durationRangeSeconds??null,targetDurationSeconds:item.targetDurationSeconds??null,targetSets:item.targetSets,evidence:item.evidence,confidence:item.confidence,progressionScore:item.progressionScore??null};
+      ex.prescription={decision:item.decision,targetLoad:item.targetLoad,targetReps:item.targetReps,targetRepsBySet:item.targetRepsBySet??null,repRange:item.repRange??null,durationRangeSeconds:item.durationRangeSeconds??null,targetDurationSeconds:item.targetDurationSeconds??null,targetSets:item.targetSets,evidence:item.evidence,confidence:item.confidence,progressionScore:item.progressionScore??null};
       const desired=item.targetSets||ex.sets?.length||1;
       while(ex.sets.length<desired){ex.sets.push({...ex.sets.at(-1),done:false});}
       if(ex.sets.length>desired)ex.sets=ex.sets.slice(0,desired);
       ex.sets.forEach((st,si)=>{
-        st.done=false;st.rir=2;delete st._ladoL;delete st._ladoR;
-        st.targetRIR=item.targetRIR??2;st._pesoSugerido=item.targetLoad??0;st._fuente='progresión';
+        st.done=false;delete st.rir;delete st.targetRIR;delete st._ladoL;delete st._ladoR;
+        st._pesoSugerido=item.targetLoad??0;st._fuente='progresión';
         if(TAXONOMY[cid(ex.exId)]?.metric==='external_load'){
           if(item.targetLoad!=null){st.externalLoadKg=mq215Kg(item.targetLoad);st.cargaExternaKg=st.externalLoadKg;st.externalLoadMode=item.targetLoad<0?'assistance':item.targetLoad>0?'ballast':'bodyweight';}
           st.reps=item.targetRepsBySet?.[si]??item.targetReps??st.reps;
@@ -15366,15 +15364,6 @@ function mq217SetRIR(ei,si,value){
  apply217();setTimeout(apply217,1100);setTimeout(apply217,3400);
 })();
 
-(function mq217RIRRows(){
- const previous=window.renderSetRow;
- window.renderSetRow=function(ei,si,set,isRun,ultSet){
-   const html=previous.apply(this,arguments),ex=activeSession?.exercises?.[ei],e=getEx(ex?.exId);
-   if(isRun||mq212IsLoadDuration(ex?.exId)||e?.type==='plyo')return html;
-   return html+`<div style="padding:6px 16px;font-size:12px"><label>RIR realizado <input aria-label="RIR realizado" type="number" min="0" max="10" step="1" inputmode="numeric" placeholder="sin registrar" value="${set.rir==null||set.rir===''?2:set.rir}" oninput="mq217SetRIR(${ei},${si},this.value)" style="width:70px"> · objetivo ${set.targetRIR??2}</label></div>`;
- };
-})();
-
 (function mq218Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.8',basedOn:'2.1.7'});
  window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
@@ -15434,7 +15423,7 @@ function mq220Stats(start,end){
  const weights=(forge.bodyMetrics||[]).filter(x=>x.date>=start&&x.date<=end).map(x=>({date:x.date,value:Number(x.peso??x.weight)})).filter(x=>x.value>0).sort((a,b)=>a.date.localeCompare(b.date));
  return {sessions:sessions.length,runs:runs.length,strength:sessions.filter(s=>s.exercises?.some(e=>e.sets?.some(t=>t.done&&Number(t.reps)>0))).length,km:Math.round(runs.reduce((a,b)=>a+b,0)*100)/100,longest:runs.length?Math.max(...runs):null,weightStart:weights[0]?.value??null,weightEnd:weights.at(-1)?.value??null};
 }
-function mq220Proposal(){const previous=(forge.planes||[]).filter(p=>p.estado==='finalizado').sort((a,b)=>b.inicio.localeCompare(a.inicio))[0];const start=mq220Day();return {schema:'melqart_recalibration_v1',id:'cycle_'+Date.now(),ciclo:Math.max(2,...(forge.planes||[]).map(p=>Number(p.ciclo)||0))+1,nombre:'Definición y rendimiento funcional',inicio:start,fin:mq220Add(start,111),totalSemanas:16,estado:'borrador',activo:false,previousId:previous?.id??null,baseline:previous?mq220Stats(previous.inicio,previous.fin):null,metas:{peso:94},pesoInicial:98.8,weeklyStructure:{lunes:'Tren Inferior A',martes:'Tren Superior A',miercoles:'Carrera de calidad',juevesAM:'Tren Inferior B',juevesPM:'Rodaje Regenerativo',viernes:'Tren Superior B',domingo:'Fondo Largo'},bloques:['Base y técnica','Desarrollo','Fuerza y capacidad','Consolidación'].map((nombre,i)=>({nombre,semInicio:i*4+1,semFin:i*4+4})),recommendations:['Mantener cargas comparables y revisar RIR antes de progresar','Revisar las tres sesiones de carrera semanales; revisar volumen y recuperación','Revisar pauta nutricional con profesional'],createdAt:Date.now()};}
+function mq220Proposal(){const previous=(forge.planes||[]).filter(p=>p.estado==='finalizado').sort((a,b)=>b.inicio.localeCompare(a.inicio))[0];const start=mq220Day();return {schema:'melqart_recalibration_v1',id:'cycle_'+Date.now(),ciclo:Math.max(2,...(forge.planes||[]).map(p=>Number(p.ciclo)||0))+1,nombre:'Definición y rendimiento funcional',inicio:start,fin:mq220Add(start,111),totalSemanas:16,estado:'borrador',activo:false,previousId:previous?.id??null,baseline:previous?mq220Stats(previous.inicio,previous.fin):null,metas:{peso:94},pesoInicial:98.8,weeklyStructure:{lunes:'Tren Inferior A',martes:'Tren Superior A',miercoles:'Carrera de calidad',juevesAM:'Tren Inferior B',juevesPM:'Rodaje Regenerativo',viernes:'Tren Superior B',domingo:'Fondo Largo'},bloques:['Base y técnica','Desarrollo','Fuerza y capacidad','Consolidación'].map((nombre,i)=>({nombre,semInicio:i*4+1,semFin:i*4+4})),recommendations:['Mantener cargas comparables y revisar series completadas antes de progresar','Revisar las tres sesiones de carrera semanales; revisar volumen y recuperación','Revisar pauta nutricional con profesional'],createdAt:Date.now()};}
 function mq220Activate(draft){if(!draft||!draft.nombre||!/^\d{4}-\d{2}-\d{2}$/.test(draft.inicio)||mq220Add(draft.inicio,0)!==draft.inicio)throw Error('Fecha o nombre inválido');if(draft.inicio!==mq220Day())throw Error('Para activar, el inicio debe ser hoy');if((forge.planes||[]).some(p=>p.activo))throw Error('Ya existe un ciclo activo');if((forge.planes||[]).some(p=>p.id===draft.id))throw Error('Ciclo duplicado');const p={...draft,fin:mq220Add(draft.inicio,111),estado:'activo',activo:true,createdAt:Date.now()};forge.planes.push(p);mq220State().draft=null;saveDB();return p;}
 function mq220Esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function mq220Nutrition(date){return mq220State().nutrition.filter(p=>p.inicio<=date).sort((a,b)=>b.inicio.localeCompare(a.inicio))[0]||null;}
