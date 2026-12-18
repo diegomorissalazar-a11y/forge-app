@@ -1,3 +1,5 @@
+const APP_VERSION='2.2.8';
+const APP_BASE_VERSION='2.2.7';
 // Normalize optional values on the outbound copy only; preserve false, zero and array positions.
 function mq2113CloudData(value){
  const visiting=new WeakSet();
@@ -19,15 +21,83 @@ function mq2113CloudData(value){
 }
 
 function mq2110Canonical(id){return ({ex_dominadas_asist:'ex_dominadas',ex_fondos_asist:'ex_fondos'})[id]||id;}
-function mq2110IsRelative(id){return ['ex_dominadas','ex_fondos'].includes(mq2110Canonical(id));}
-function mq2110External(st,id){
- const v=st.externalLoadKg??st.cargaExternaKg;
- if(v!=null && v!=='' && Number.isFinite(Number(v)))return mq215Kg(v);
- if(st.assistanceKg!=null && Number(st.assistanceKg)>0)return -mq215Kg(st.assistanceKg);
- if(st.ballastKg!=null && Number(st.ballastKg)>0)return mq215Kg(st.ballastKg);
- if(String(id).endsWith('_asist') && Number(st.weight)>0)return -mq215Kg(st.weight);
- if(Number(st.weight)===0 && st.weight!=null)return 0;
- return null;
+function mq2110IsRelative(id){return ['ex_dominadas','ex_fondos','ex_fondos_tricep'].includes(mq2110Canonical(id));}
+function mq228Number(v){
+ const x=typeof v==='number'?v:typeof v==='string'&&v.trim()!==''?Number(v.trim().replace(',','.')):NaN;
+ return Number.isFinite(x)?x:null;
+}
+function mq228IsBW(id){return mq2110IsRelative(id)||id==='ex_fondos_tricep';}
+function mq228Mode(v){return ({assisted:'assistance',asistencia:'assistance',assistance:'assistance',weighted:'ballast',lastre:'ballast',ballast:'ballast',libre:'bodyweight',bodyweight:'bodyweight'})[v]||'unknown';}
+function mq228ReadRelative(st,id){
+ if(!st)return {external:null,source:'unknown'};
+ const a=mq228Number(st.externalLoadKg),b=mq228Number(st.cargaExternaKg);
+ const mode=mq228Mode(st.externalLoadMode||st.loadMode||st.modoCarga);
+ const assistance=mq228Number(st.assistanceKg??st.asistenciaKg),ballast=mq228Number(st.ballastKg??st.lastreKg),oldWeight=mq228Number(st.weight);
+ const known=['recorded','prescribed','legacy','recovered'].includes(st.relativeLoadSource);
+ if(known&&a!==null)return {external:mq215Kg(a),source:st.relativeLoadSource};
+ if(a!==null&&b!==null&&a!==0&&b!==0&&a!==b)return {external:null,source:'conflict'};
+ if(a!==null&&a!==0||b!==null&&b!==0)return {external:mq215Kg(a!==null&&a!==0?a:b),source:'legacy'};
+ if(assistance>0&&ballast>0)return {external:null,source:'conflict'};
+ if(assistance>0)return {external:-mq215Kg(assistance),source:'legacy'};
+ if(ballast>0)return {external:mq215Kg(ballast),source:'legacy'};
+ if(oldWeight<0)return {external:mq215Kg(oldWeight),source:'legacy'};
+ if((String(id).endsWith('_asist')||mode==='assistance')&&oldWeight>0)return {external:-mq215Kg(oldWeight),source:'legacy'};
+ if(mode==='ballast'&&oldWeight>0)return {external:mq215Kg(oldWeight),source:'legacy'};
+ if(st.modoCarga==='libre'&&mode==='bodyweight'&&!st.relativeLoadSource)return {external:0,source:'legacy'};
+ return {external:null,source:st.relativeLoadSource==='conflict'?'conflict':'unknown'};
+}
+function mq2110External(st,id){return mq228ReadRelative(st,id).external;}
+function mq228WeightAt(date){
+ const day=typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)?date:localDateStr(date??Date.now());
+ const row=(forge.bodyMetrics||[]).filter(x=>x.date<=day&&mq228Number(x.peso??x.weight)>0).sort((a,b)=>String(a.date).localeCompare(String(b.date))).at(-1);
+ return row?mq228Number(row.peso??row.weight):null;
+}
+function mq228BodyWeight(st,session){
+ const w=[st?.bodyWeightKg,st?.pesoCorporalKg,session?.bodyWeightKg].map(mq228Number).find(x=>x>0);
+ return w??(session?mq228WeightAt(session.actualDate||session.date):null);
+}
+function mq228WriteRelative(st,external,source,session,selectedMode){
+ const value=mq228Number(external),bw=mq228BodyWeight(st,session),ext=value===null?null:mq215Kg(value);
+ if(ext===null&&!st.relativeLegacy&&source!=='prescribed'&&!st.relativeLoadSource){
+  const fields=['externalLoadKg','cargaExternaKg','externalLoadMode','loadMode','modoCarga','assistanceKg','asistenciaKg','ballastKg','lastreKg','weight','effectiveLoadKg'];
+  const raw=Object.fromEntries(fields.filter(k=>st[k]!=null).map(k=>[k,st[k]]));
+  if(Object.keys(raw).length)st.relativeLegacy=raw;
+ }
+ st.type='bodyweight';st.externalLoadKg=ext;st.cargaExternaKg=ext;
+ st.relativeLoadSource=ext===null?(source==='conflict'?'conflict':'unknown'):source;
+ st.externalLoadMode=ext===null?(selectedMode||'unknown'):ext<0?'assistance':ext>0?'ballast':'bodyweight';
+ st.loadMode=ext===null?'unknown':ext<0?'assisted':ext>0?'weighted':'bodyweight';
+ st.assistanceKg=ext===null?null:ext<0?-ext:0;st.ballastKg=ext===null?null:ext>0?ext:0;
+ st.bodyWeightKg=bw;st.pesoCorporalKg=bw;st.effectiveLoadKg=bw===null||ext===null||bw+ext<=0?null:mq215Kg(bw+ext);
+ st.weight=0;return st;
+}
+function mq228NormalizeRelative(st,id,session){
+ if(!st)return st;
+ const info=mq228ReadRelative(st,id);
+ const mode=st.relativeLoadSource==='unknown'&&['assistance','ballast'].includes(st.externalLoadMode)?st.externalLoadMode:null;
+ return mq228WriteRelative(st,info.external,info.source,session,mode);
+}
+function mq228LoadText(ext){
+ return ext==null?'Carga sin registrar':ext<0?'Asistencia '+mq215KgText(-ext)+' kg (−'+mq215KgText(-ext)+' kg externos)':ext>0?'Lastre +'+mq215KgText(ext)+' kg':'Libre (0 kg externos)';
+}
+function mq228StrengthSetText(st,id,session){
+ if(!mq228IsBW(id))return mq212IsLoadDuration(id)?mq212SetText(st):mq215KgText(st.weight)+' kg x '+(st.reps??'sin registrar');
+ const ext=mq2110External(st,id),bw=mq228BodyWeight(st,session),effective=bw!=null&&ext!=null&&bw+ext>0?mq215Kg(bw+ext):null;
+ return mq228LoadText(ext)+' × '+(st.reps??'—')+' reps'+(bw!=null?' · PC '+mq215KgText(bw)+' kg':'')+(effective!=null?' · efectiva '+mq215KgText(effective)+' kg':'');
+}
+function mq228NormalizeHistory(db){
+ for(const session of db.sessions||[])for(const ex of session.exercises||[]){
+  if(!mq228IsBW(ex.exId))continue;
+  if(ex.exId!==mq2110Canonical(ex.exId))ex.legacyExerciseId ||= ex.exId;
+  for(const st of ex.sets||[])mq228NormalizeRelative(st,ex.legacyExerciseId||ex.exId,session);
+ }
+ return db;
+}
+function mq228RelativeAudit(){
+ const rows=[];for(const session of forge.sessions||[])for(const ex of session.exercises||[])if(mq228IsBW(ex.exId)){
+  for(const [i,st] of (ex.sets||[]).entries()){const info=mq228ReadRelative(st,ex.legacyExerciseId||ex.exId);if(st.done)rows.push({sessionId:session.id,date:localDateStr(session.date),exercise:mq2110Canonical(ex.exId),series:i+1,reps:st.reps,externalLoadKg:info.external,source:info.source,bodyWeightKg:mq228BodyWeight(st,session),effectiveLoadKg:info.external!=null?st.effectiveLoadKg??null:null,legacy:st.relativeLegacy??null});}
+ }
+ return {version:APP_VERSION,counts:{sessions:new Set(rows.map(r=>r.sessionId)).size,sets:rows.length,assistance:rows.filter(r=>r.externalLoadKg<0).length,free:rows.filter(r=>r.externalLoadKg===0).length,ballast:rows.filter(r=>r.externalLoadKg>0).length,unknown:rows.filter(r=>r.externalLoadKg===null).length},rows};
 }
 function mq2110Rows(id){
  const rows=[];
@@ -135,6 +205,7 @@ function loadDB() {
   try { const r = mqStorage.getItem(DB_KEY); if(r) forge = {...forge, ...JSON.parse(r)}; } catch{}
 }
 function saveDB() {
+  mq228NormalizeHistory(forge);
   mqStorage.setItem(DB_KEY, JSON.stringify(forge));
 }
 function mergeDB(local, remote) {
@@ -1119,7 +1190,7 @@ function exportarSemana(){
           });
         } else {
           // v181.7: preservar todas las series, incluso idénticas. No deduplicar sets.
-          lines.push('> '+e.name+': '+sets.map(st=>(mq212IsLoadDuration(ex.exId)?mq212SetText(st):mq215KgText(st.weight)+'kg x '+st.reps)).join(' | '));
+          lines.push('> '+e.name+': '+sets.map(st=>(mq228StrengthSetText(st,ex.exId,s))).join(' | '));
         }
       });
       lines.push('');
@@ -1739,7 +1810,7 @@ function openSesDetail(id){
             <span style="font-size:14px;color:var(--ink2)">${isRun?
               [set.distance?set.distance+'km':'',set.time||''].filter(Boolean).join(' · ')+
               (set.fc?` ❤️${set.fc}bpm`:'')+(set.pasos?` 👟${fmtMiles(parseInt(set.pasos))}p`:'')
-              :mq212IsLoadDuration(ex.exId)?mq212SetText(set):mq215KgText(set.weight||0)+' kg × '+(set.reps||0)}</span>
+              :mq228StrengthSetText(set,ex.exId,s)}</span>
           </div>`).join('')}
         </div>`;
       }).join('')}
@@ -1781,7 +1852,7 @@ function renderEditSesExs(s){
     const isRun=e.type==='run'||e.type==='hiit';
     return `<div style="margin-bottom:14px;background:var(--bg3);border-radius:var(--r);padding:10px 12px">
       <div style="font-size:13px;font-weight:700;color:var(--orange);margin-bottom:8px">${e.name}</div>
-      ${ex.sets.map((set,si)=>isRun?`
+      ${ex.sets.map((set,si)=>mq228IsBW(ex.exId)?mq228EditRelativeRow(s,ex,ei,set,si):isRun?`
         <div style="margin-bottom:10px;border-bottom:1px solid var(--border);padding-bottom:10px">
           <div style="display:grid;grid-template-columns:28px 1fr auto;gap:6px;align-items:center;margin-bottom:5px">
             <span style="font-size:13px;font-weight:700;color:var(--ink3)">${si+1}</span>
@@ -1812,6 +1883,24 @@ function renderEditSesExs(s){
   }).join('');
 }
 
+function mq228EditRelativeRow(s,ex,ei,st,si){
+ const ext=mq2110External(st,ex.exId),mode=ext==null?(st.externalLoadMode||'unknown'):ext<0?'assistance':ext>0?'ballast':'bodyweight';
+ const id=mq220Esc(s.id),args="'"+id+"',"+ei+","+si;
+ const options=[['unknown','Sin registrar'],['assistance','Asistencia'],['bodyweight','Libre'],['ballast','Lastre']].map(([v,label])=>'<option value="'+v+'" '+(mode===v?'selected':'')+'>'+label+'</option>').join('');
+ return '<div style="margin:6px 0;border-bottom:1px solid var(--border);padding-bottom:6px"><div style="display:grid;grid-template-columns:20px 1.6fr 1fr 1fr auto;gap:4px;align-items:center"><span>'+(si+1)+'</span><select class="inp" aria-label="Modo de carga" onchange="mq228EditMode('+args+',this.value)">'+options+'</select><input class="inp" style="min-width:0" type="number" min="0" step="0.1" inputmode="decimal" aria-label="Carga externa kg" value="'+(ext==null?'':Math.abs(ext))+'" '+(mode==='assistance'||mode==='ballast'?'':'disabled')+' onchange="mq228EditAmount('+args+',this.value)" placeholder="kg"><input class="inp" style="min-width:0" type="number" min="0" aria-label="Repeticiones" value="'+(st.reps??'')+'" oninput="updateEditSet('+args+',&quot;reps&quot;,this.value)"><button type="button" class="btn btn-s btn-sm" onclick="deleteEditSet('+args+')">✕</button></div><small>'+mq228StrengthSetText(st,ex.exId,s)+(st.done?'':' · pendiente')+'</small></div>';
+}
+function mq228EditMode(id,ei,si,mode){
+ const s=forge.sessions.find(x=>x.id===id),ex=s?.exercises[ei],st=ex?.sets[si];if(!st)return;
+ const old=mq2110External(st,ex.exId),amount=old==null||mq228Mode(st.externalLoadMode)!==mode?null:Math.abs(old);
+ mq228WriteRelative(st,mode==='bodyweight'?0:amount>0&&mode!=='unknown'?(mode==='assistance'?-amount:amount):null,'recorded',s,mode);
+ renderEditSesExs(s);
+}
+function mq228EditAmount(id,ei,si,value){
+ const s=forge.sessions.find(x=>x.id===id),ex=s?.exercises[ei],st=ex?.sets[si];if(!st)return;
+ const mode=st.externalLoadMode,amount=mq228Number(value);
+ mq228WriteRelative(st,amount>0?(mode==='assistance'?-amount:amount):null,'recorded',s,mode);
+ renderEditSesExs(s);
+}
 function getEditTimeMM(timeVal){
   if(!timeVal) return 0;
   const s = String(timeVal);
@@ -1859,9 +1948,10 @@ function saveEditSesion(){
     const e=getEx(ex.exId);
     const isRun=e?.type==='run'||e?.type==='hiit';
     ex.sets.forEach(set=>{
+      if(mq228IsBW(ex.exId)){mq228NormalizeRelative(set,ex.exId,s);set.done=!!set.done&&Number(set.reps)>0;return;}
       set.done = mq212IsLoadDuration(ex.exId) ? mq212Duration(set)>0 && Number(set.weight)>0 : isRun ? !!(parseFloat(set.distance)||set.time) : !!(set.weight||set.reps);
     });
-    ex.sets=ex.sets.filter(set=>isRun?(parseFloat(set.distance)||set.time):set.done);
+    if(!mq228IsBW(ex.exId))ex.sets=ex.sets.filter(set=>isRun?(parseFloat(set.distance)||set.time):set.done);
   });
 
   // Duración: para cardio sumar tiempos de sets; para fuerza usar campo manual
@@ -1906,7 +1996,7 @@ function addEditSet(sesId,ei){
   const e=getEx(s.exercises[ei].exId);
   const isRun=e?.type==='run'||e?.type==='hiit';
   const last=s.exercises[ei].sets[s.exercises[ei].sets.length-1]||{weight:0,reps:8};
-  s.exercises[ei].sets.push(mq212IsLoadDuration(s.exercises[ei].exId)?{type:'load_duration',done:false,weight:last.weight||0,durationSeconds:mq212Duration(last),time:last.time||''}:{type:isRun?'run':'weight',done:true,weight:last.weight,reps:last.reps,distance:'',time:'',fc:'',pasos:''});
+  s.exercises[ei].sets.push(mq228IsBW(s.exercises[ei].exId)?mq228WriteRelative({done:true,reps:last.reps||0},mq2110External(last,s.exercises[ei].exId),last.relativeLoadSource||'unknown',s):mq212IsLoadDuration(s.exercises[ei].exId)?{type:'load_duration',done:false,weight:last.weight||0,durationSeconds:mq212Duration(last),time:last.time||''}:{type:isRun?'run':'weight',done:true,weight:last.weight,reps:last.reps,distance:'',time:'',fc:'',pasos:''});
   renderEditSesExs(s);
 }
 
@@ -2509,8 +2599,8 @@ function renderSexBlock(ex,ei){
     if(pr.weight>0) prStr=`PR: ${mq215KgText(pr.weight)}kg × ${pr.reps} reps`;
   }
 
-  const cs=getCargasSemana(activeSession.routineId||'')[ex.exId];
-  const csStr=cs&&!isRun?`📈 Carga sugerida esta semana: ${cs} kg`:'';
+  const cs=ex.prescription?ex.prescription.targetLoad:mq228IsBW(ex.exId)?null:getCargasSemana(activeSession.routineId||'')[ex.exId];
+  const csStr=!isRun&&(cs!=null||mq228IsBW(ex.exId))?`📈 Carga sugerida: ${mq228IsBW(ex.exId)?mq228LoadText(cs):cs+' kg'}${ex.prescription?.evidence?.length?' · '+ex.prescription.evidence.join(' '):''}`:'';
   const headerBg=isRun?'background:linear-gradient(90deg,rgba(22,163,74,.06),var(--bg2))':'';
   const tipoTag=isRun?`<span style="background:rgba(22,163,74,.12);color:var(--green);font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;padding:2px 7px;border-radius:4px;margin-left:8px">↝ Cardio</span>`:'';
 
@@ -2800,6 +2890,11 @@ function toggleSet(ei,si){
   // Para cardio: leer selectores de tiempo antes de marcar done.
   if(isRun) updateTimeFromSel(ei,si);
   const wasDone=!!set.done;
+  if(!wasDone&&mq228IsBW(ex.exId)){
+    const ext=mq2110External(set,ex.exId),bw=mq228BodyWeight(set,activeSession);
+    if(ext==null||!(Number(set.reps)>0)||bw!=null&&bw+ext<=0){showToast('Confirma modo, carga válida y repeticiones');return;}
+    mq228WriteRelative(set,ext,'recorded',activeSession);
+  }
   set.done=!set.done;
   rerenderActiveSessionExercises();
   // Regla v165: cualquier ejercicio con restSec > 0 inicia descanso al marcarse,
@@ -4273,10 +4368,10 @@ function renderProgEjercicios() {
           .sort((a, b) => b.date - a.date)[0];
         if (ultSes) {
           const exEnSes = ultSes.exercises.find(x => x.exId === e.id);
-          const sets = (exEnSes?.sets || []).filter(s => s.done && s.weight).slice(0, 4);
+          const sets = (exEnSes?.sets || []).filter(s => s.done && (relative||s.weight)).slice(0, 4);
           if (sets.length) {
             seriesHtml = `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">` +
-              sets.map(s => `<span style="font-size:11px;color:var(--ink3);background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:2px 7px">${mq215KgText(s.weight)}kg×${s.reps}</span>`).join('') +
+              sets.map(s => `<span style="font-size:11px;color:var(--ink3);background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:2px 7px">${relative?mq228LoadText(mq2110External(s,e.id))+' × '+s.reps:mq215KgText(s.weight)+'kg×'+s.reps}</span>`).join('') +
               `</div>`;
           }
         }
@@ -9960,14 +10055,7 @@ try{
           delete ex.name;
         }
       });
-      // fusionar ejercicios repetidos dentro de la misma sesión
-      const by={};
-      (sess.exercises||[]).forEach(ex=>{
-        if(!by[ex.exId]) by[ex.exId]={exId:ex.exId,sets:[]};
-        const existing=new Set(by[ex.exId].sets.map(setKey));
-        (ex.sets||[]).forEach(st=>{ const k=setKey(st); if(!existing.has(k)){ by[ex.exId].sets.push(st); existing.add(k); } });
-      });
-      sess.exercises=Object.values(by);
+      // Los bloques de ejercicio y series realizadas permanecen intactos.
     });
     (forge.routines||[]).forEach(r=>{
       if(Array.isArray(r.exercises)){
@@ -10028,6 +10116,7 @@ try{
     incoming.totalVolume=volume(incoming);
     let existing=forge.sessions.find(s=>s.id===incoming.id) || forge.sessions.find(s=>similarSession(s,incoming));
     if(existing){
+      if(existing.hevyExact1813Applied)return 'merged';
       // Si el nombre era libre y ahora tenemos categoría clara, renombrar.
       const er=String(existing.routineName||'').toLowerCase();
       if(er.includes('libre') || !existing.routineName || (incoming.routineName==='Trote' && !(existing.exercises||[]).some(e=>e.exId!=='ex_correr'))){
@@ -10195,12 +10284,12 @@ try{
   const A={}; Object.entries(C).forEach(([id,v])=>{A[N(v[0])]=id;(v[4]||[]).forEach(x=>A[N(x)]=id)})
   function ensure(id){const v=C[id]; if(!v)return; let ex=a('exercises').find(e=>e.id===id); if(!ex){ex={id};forge.exercises.push(ex)}; ex.name=v[0]; ex.type=v[1]; ex.muscle=v[2]; ex.grupo=v[3]; ex.restSec=ex.type==='run'?0:ex.restSec||120}
   function kset(st){return st.type==='run'?`r:${st.distance}:${st.time}:${st.fc}:${st.pasos}`:`w:${st.weight}:${st.reps}`}
-  function normalize(){Object.keys(C).forEach(ensure); const map={}; (forge.exercises||[]).forEach(e=>{const id=A[N(e.name)]; if(id&&id!==e.id)map[e.id]=id}); (forge.sessions||[]).forEach(s=>{(s.exercises||[]).forEach(ex=>{const def=(forge.exercises||[]).find(e=>e.id===ex.exId); const id=map[ex.exId]||A[N(ex.name)]||A[N(def&&def.name)]; if(id){ex.exId=id; delete ex.name}}); const by={}; (s.exercises||[]).forEach(ex=>{if(!by[ex.exId])by[ex.exId]={exId:ex.exId,sets:[]}; const keys=new Set(by[ex.exId].sets.map(kset)); (ex.sets||[]).forEach(st=>{const k=kset(st); if(!keys.has(k)){by[ex.exId].sets.push(st); keys.add(k)}})}); s.exercises=Object.values(by)}); (forge.routines||[]).forEach(r=>{if(Array.isArray(r.exercises))r.exercises=r.exercises.map(id=>map[id]||id).filter((id,i,x)=>x.indexOf(id)===i)}); forge.exercises=(forge.exercises||[]).filter(e=>!map[e.id]); Object.keys(C).forEach(ensure); return Object.keys(map).length}
+  function normalize(){Object.keys(C).forEach(ensure); const map={}; (forge.exercises||[]).forEach(e=>{const id=A[N(e.name)]; if(id&&id!==e.id)map[e.id]=id}); (forge.sessions||[]).forEach(s=>{(s.exercises||[]).forEach(ex=>{const def=(forge.exercises||[]).find(e=>e.id===ex.exId); const id=map[ex.exId]||A[N(ex.name)]||A[N(def&&def.name)]; if(id){ex.exId=id; delete ex.name}}); /* Preserve all exercise blocks and prescriptions. */}); (forge.routines||[]).forEach(r=>{if(Array.isArray(r.exercises))r.exercises=r.exercises.map(id=>map[id]||id).filter((id,i,x)=>x.indexOf(id)===i)}); forge.exercises=(forge.exercises||[]).filter(e=>!map[e.id]); Object.keys(C).forEach(ensure); return Object.keys(map).length}
   function vol(s){return (s.exercises||[]).reduce((z,ex)=>z+(ex.exId==='ex_correr'?0:(ex.sets||[]).reduce((a,st)=>a+(parseFloat(st.weight)||0)*(parseInt(st.reps)||0),0)),0)}
   function mergeSets(t,i){if(!t.sets)t.sets=[]; const keys=new Set(t.sets.map(kset)); (i.sets||[]).forEach(st=>{const k=kset(st); if(!keys.has(k)){t.sets.push(st); keys.add(k)}})}
   function S(d,time,kind,mins,exercises){return {id:`mq1812_hevy_${d}_${kind}`,routineId:null,routineName:kind==='trote'?'Trote':kind==='superior'?'Tren superior':'Tren inferior',date:ts(d,time),elapsed:Math.round(mins*60),exercises,source:'hevy_v181_2',tipoHevy:kind}}
   function similar(a,b){if(day(a.date)!==day(b.date))return false; const br=String(b.routineName||'').toLowerCase(), ar=String(a.routineName||'').toLowerCase(); if(br.includes('trote'))return (a.exercises||[]).some(e=>e.exId==='ex_correr'); if(br.includes('superior'))return ar.includes('superior')||(a.exercises||[]).some(e=>['ex_press_banca','ex_press_inclinado','ex_press_hombros','ex_press_homb_manc','ex_press_homb_maq','ex_curl_barra_z','ex_jalon_pecho'].includes(e.exId)); if(br.includes('inferior'))return ar.includes('inferior')||(a.exercises||[]).some(e=>['ex_sentadilla','ex_peso_muerto','ex_peso_muerto_manc','ex_hip_thrust','ex_hip_thrust_maq','ex_sent_bulgara','ex_step_manc'].includes(e.exId)); return false}
-  function add(s){s.totalVolume=vol(s); let e=(forge.sessions||[]).find(x=>x.id===s.id)||(forge.sessions||[]).find(x=>similar(x,s)); if(e){if(!e.routineName||String(e.routineName).toLowerCase().includes('libre'))e.routineName=s.routineName; e.elapsed=Math.max(e.elapsed||0,s.elapsed||0); e.source=e.source||s.source; e.tipoHevy=e.tipoHevy||s.tipoHevy; if(!e.exercises)e.exercises=[]; (s.exercises||[]).forEach(ix=>{const tx=e.exercises.find(x=>x.exId===ix.exId); if(tx)mergeSets(tx,ix); else e.exercises.push(ix)}); e.totalVolume=vol(e); return 'merged'}; forge.sessions.push(s); return 'added'}
+  function add(s){s.totalVolume=vol(s); let e=(forge.sessions||[]).find(x=>x.id===s.id)||(forge.sessions||[]).find(x=>similar(x,s)); if(e){if(e.hevyExact1813Applied)return 'merged';if(!e.routineName||String(e.routineName).toLowerCase().includes('libre'))e.routineName=s.routineName; e.elapsed=Math.max(e.elapsed||0,s.elapsed||0); e.source=e.source||s.source; e.tipoHevy=e.tipoHevy||s.tipoHevy; if(!e.exercises)e.exercises=[]; (s.exercises||[]).forEach(ix=>{const tx=e.exercises.find(x=>x.exId===ix.exId); if(tx)mergeSets(tx,ix); else e.exercises.push(ix)}); e.totalVolume=vol(e); return 'merged'}; forge.sessions.push(s); return 'added'}
   function data(){return [
     S('2026-03-19','15:12','superior',37,[E('ex_press_inclinado',[W(60,6),W(60,5),W(50,8)]),E('ex_jalon_pecho',[W(50,10),W(50,10),W(50,10)]),E('ex_press_homb_manc',[W(28,10),W(28,10),W(28,10)])]),
     S('2026-03-17','14:37','superior',38,[E('ex_press_banca',[W(65,8),W(65,8),W(65,5)]),E('ex_press_homb_maq',[W(30,7),W(30,8),W(30,8)]),E('ex_curl_barra_z',[W(30,7),W(30,7),W(30,6)])]),
@@ -10362,18 +10451,20 @@ try{
       let s=findSession(x.date,x.kind);
       if(!s){ s={id:`mq1813_hevy_${x.date}_${x.kind}`,routineId:null,routineName:x.routineName,date:dt(x.date),elapsed:Math.round(x.elapsed*60),exercises:[],source:'hevy_v181_3',tipoHevy:x.kind}; forge.sessions.push(s); added++; }
       s.routineName=x.routineName; s.elapsed=Math.max(s.elapsed||0,Math.round(x.elapsed*60)); s.source=s.source||'hevy_v181_3'; s.tipoHevy=s.tipoHevy||x.kind;
+      if(s.hevyExact1813Applied)return;
       x.ex.forEach(ix=>{
         let ex=s.exercises.find(e=>e.exId===ix.exId);
         if(!ex){ ex={exId:ix.exId,sets:[]}; s.exercises.push(ex); }
         // Set exacto para Hevy: reemplaza los sets de ese ejercicio por la serie original completa.
+        if(mq228IsBW(ex.exId)&&(ex.sets||[]).some(st=>mq2110External(st,ex.exId)!=null))return;
         ex.sets=clone(ix.sets);
         fixed++;
       });
-      s.totalVolume=totalVolume(s);
+      s.totalVolume=totalVolume(s);s.hevyExact1813Applied=true;
     });
     // Corrección específica: trotes con sets duplicados por migraciones anteriores -> dejar solo el set real Hevy cuando hay fecha exacta.
     exactSessions().filter(x=>x.kind==='trote').forEach(x=>{
-      const s=findSession(x.date,'trote'); const ex=s&&(s.exercises||[]).find(e=>e.exId==='ex_correr'); if(ex) ex.sets=clone(x.ex[0].sets);
+      const s=findSession(x.date,'trote'); const ex=s&&(s.exercises||[]).find(e=>e.exId==='ex_correr'); if(ex&&!s.hevyExact1813Applied) ex.sets=clone(x.ex[0].sets);
     });
     forge.sessions.sort((a,b)=>(a.date||0)-(b.date||0));
     try{mqStorage.setItem('melqart_v181_3_status',JSON.stringify({at:new Date().toISOString(),reason,added,fixed,total:forge.sessions.length}));}catch(e){}
@@ -10614,7 +10705,7 @@ try{
               });
             }else{
               // Preserva sets idénticos reales. No deduplica.
-              lines.push('> '+e.name+': '+sets.map(st=>(mq212IsLoadDuration(ex.exId)?mq212SetText(st):mq215KgText(st.weight)+'kg x '+st.reps)).join(' | '));
+              lines.push('> '+e.name+': '+sets.map(st=>(mq228StrengthSetText(st,ex.exId,s))).join(' | '));
             }
           });
           lines.push('');
@@ -10841,7 +10932,7 @@ try{
             unique.forEach(st=>lines.push('> '+e.name+': '+runLine1816(st)));
           }else{
             // No deduplicar: sets idénticos son series reales.
-            lines.push('> '+e.name+': '+sets.map(st=>(mq212IsLoadDuration(ex.exId)?mq212SetText(st):mq215KgText(st.weight)+'kg x '+st.reps)).join(' | '));
+            lines.push('> '+e.name+': '+sets.map(st=>(mq228StrengthSetText(st,ex.exId,s))).join(' | '));
           }
         });
         lines.push('');
@@ -10965,7 +11056,7 @@ try{
             unique.forEach(st=>lines.push('> '+e.name+': '+fmtRun1818(st)));
           } else {
             // v181.8: no deduplicar series idénticas.
-            lines.push('> '+e.name+': '+sets.map(st=>(mq212IsLoadDuration(ex.exId)?mq212SetText(st):mq215KgText(st.weight)+'kg x '+st.reps)).join(' | '));
+            lines.push('> '+e.name+': '+sets.map(st=>(mq228StrengthSetText(st,ex.exId,s))).join(' | '));
           }
         });
         lines.push('');
@@ -13549,7 +13640,7 @@ function mq213NormalizeRunJson(raw){
 // MELQART v194 — Corrección número de versión visible
 // ---------------------------------------------------------------
 (function mq194VersionLabel(){
-  window.MELQART_VERSION = 'v194';
+  window.MELQART_VERSION=APP_VERSION;
   function setVersionLabel(){
     const el=document.getElementById('um-version');
     if(el) el.textContent=window.MELQART_VERSION;
@@ -13795,8 +13886,8 @@ function mq213NormalizeRunJson(raw){
 
 
 // MELQART v195 version override
-window.MELQART_VERSION='v195';
-setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textContent='v195';},500);
+window.MELQART_VERSION=APP_VERSION;
+setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textContent=APP_VERSION;},500);
 
 
 
@@ -14059,8 +14150,8 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
 
 
 // MELQART v196 version override
-window.MELQART_VERSION='v196';
-setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textContent='v196';},500);
+window.MELQART_VERSION=APP_VERSION;
+setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textContent=APP_VERSION;},500);
 
 
 
@@ -14244,8 +14335,9 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
         (ex.sets||[]).forEach(st=>{
           if(st.done===false)return;
           const reps=Number(st.reps||0);
-          if(ex.exId===freeId) freeReps=Math.max(freeReps,reps);
-          else assistedReps=Math.max(assistedReps,reps);
+          const external=mq2110External(st,ex.legacyExerciseId||ex.exId);
+          if(external!=null&&external>=0) freeReps=Math.max(freeReps,reps);
+          else if(external!=null&&external<0) assistedReps=Math.max(assistedReps,reps);
         });
       });
     });
@@ -14373,9 +14465,9 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   setTimeout(()=>{try{injectIRF();decorateCycleCards();renderAll();}catch(e){}},300);
   setTimeout(()=>{try{applyCycle2(true,false);injectIRF();decorateCycleCards();}catch(e){}},2500);
 
-  window.MELQART_VERSION=VERSION;
-  document.title='MELQART v198';
-  setTimeout(()=>{const el=document.getElementById('um-version');if(el)el.textContent=VERSION;},300);
+  window.MELQART_VERSION=APP_VERSION;
+  document.title='MELQART '+APP_VERSION;
+  setTimeout(()=>{const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;},300);
   console.info('MELQART v198: Ciclo 2 depurado + IRF corregido');
 })();
 
@@ -14507,7 +14599,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
     const session={
       id,routineId:routine.id,routineName:QUALITY_NAME,date:ts,elapsed:n.duracionSegundos,
       schemaVersion:DATA_SCHEMA_VERSION,sessionType:'running',sessionSubtype:'carrera_calidad',tipoSesion:'carrera_calidad',
-      source:'json_reloj',duplicateKey:key,cycleId:mq220CycleAt(fecha)?.id||null,cycleWeek:mq220CycleAt(fecha)?mq220Week(mq220CycleAt(fecha),fecha):null,
+      source:'json_reloj',duplicateKey:key,cycleId:mq220CycleAt(n.fecha)?.id||null,cycleWeek:mq220CycleAt(n.fecha)?mq220Week(mq220CycleAt(n.fecha),n.fecha):null,
       planSessionId:'c2_carrera_calidad',plannedWeekDay:'miércoles',actualDate:n.fecha,
       fcMedia:n.frecuenciaCardiacaMedia,fcMax:n.frecuenciaCardiacaMaxima,kcal:n.caloriasTotales,pasos:n.pasos,
       running:{distanceKm:n.distanciaKm,durationSeconds:n.duracionSegundos,paceSecondsPerKm:n.ritmoSegKm,avgHeartRate:n.frecuenciaCardiacaMedia,maxHeartRate:n.frecuenciaCardiacaMaxima,avgCadence:n.cadenciaMedia,maxCadence:n.cadenciaMaxima,activeCalories:n.caloriasActivas,totalCalories:n.caloriasTotales,steps:n.pasos},
@@ -14582,9 +14674,9 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   forge.dataSchemaVersion=forge.dataSchemaVersion||DATA_SCHEMA_VERSION;
   ensureQualityRoutine();
   saveDB();
-  window.MELQART_VERSION=VERSION;
-  document.title='MELQART 2.0.0';
-  setTimeout(()=>{const el=document.getElementById('um-version');if(el)el.textContent='2.0.0';try{renderRutinas();}catch(e){}},250);
+  window.MELQART_VERSION=APP_VERSION;
+  document.title='MELQART '+APP_VERSION;
+  setTimeout(()=>{const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;try{renderRutinas();}catch(e){}},250);
   console.info('MELQART 2.0.0: Carrera de Calidad JSON + intervalos + duplicados');
 })();
 
@@ -14653,21 +14745,9 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   }
   function isBW(exId){return BW_IDS.has(exId);}
   function modeLabel(m){return m==='assisted'?'Asistencia':m==='weighted'?'Lastre':'Peso corporal';}
-  function normalizeBWSet(set,exId){
-    if(!set)return set;
-    let mode=set.loadMode||set.modoCarga;
-    if(!mode){mode=exId==='ex_dominadas_asist'||exId==='ex_fondos_asist'?'assisted':'bodyweight';}
-    if(mode==='asistencia')mode='assisted';if(mode==='lastre')mode='weighted';if(mode==='libre')mode='bodyweight';
-    set.loadMode=mode;
-    set.assistanceKg=num(set.assistanceKg,set.asistenciaKg)??0;
-    set.ballastKg=num(set.ballastKg,set.lastreKg)??0;
-    set.bodyWeightKg=num(set.bodyWeightKg,set.pesoCorporalKg)??latestBodyWeight();
-    set.effectiveLoadKg=set.bodyWeightKg==null?null:Math.max(0,set.bodyWeightKg+(mode==='weighted'?set.ballastKg:0)-(mode==='assisted'?set.assistanceKg:0));
-    set.weight=0; // evita volumen y exportación engañosa como "0 kg"
-    return set;
-  }
+  function normalizeBWSet(set,exId,session){return mq228NormalizeRelative(set,exId,session);}
   function normalizeAllBW(){
-    (forge.sessions||[]).forEach(s=>(s.exercises||[]).forEach(ex=>{if(isBW(ex.exId))(ex.sets||[]).forEach(st=>normalizeBWSet(st,ex.exId));}));
+    (forge.sessions||[]).forEach(s=>(s.exercises||[]).forEach(ex=>{if(isBW(ex.exId))(ex.sets||[]).forEach(st=>normalizeBWSet(st,ex.exId,s));}));
     forge.dataSchemaVersion=Math.max(Number(forge.dataSchemaVersion||0),DATA_SCHEMA_VERSION);
   }
   window.mq201SetBWMode=function(ei,si,mode){const ex=activeSession?.exercises?.[ei],st=ex?.sets?.[si];if(!st)return;st.loadMode=mode;normalizeBWSet(st,ex.exId);rerenderActiveSessionExercises();};
@@ -14692,8 +14772,8 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   const oldAdd=window.addSetToEx;
   if(oldAdd&&!window._mq201BWAdd){window._mq201BWAdd=true;window.addSetToEx=function(ei){const ex=activeSession?.exercises?.[ei];if(ex&&isBW(ex.exId)){const last=ex.sets[ex.sets.length-1]||{};ex.sets.push(normalizeBWSet({type:'bodyweight',done:false,reps:last.reps||0,loadMode:last.loadMode||((ex.exId.endsWith('_asist'))?'assisted':'bodyweight'),assistanceKg:last.assistanceKg||0,ballastKg:last.ballastKg||0,bodyWeightKg:latestBodyWeight()},ex.exId));rerenderActiveSessionExercises();return;}return oldAdd.apply(this,arguments);};}
   const oldFinish=window.finishSession;
-  if(oldFinish&&!window._mq201BWFinish){window._mq201BWFinish=true;window.finishSession=function(){if(activeSession)(activeSession.exercises||[]).forEach(ex=>{if(isBW(ex.exId))(ex.sets||[]).forEach(st=>normalizeBWSet(st,ex.exId));});return oldFinish.apply(this,arguments);};}
-  function bwText(st,exId){normalizeBWSet(st,exId);const reps=Number(st.reps||0);if(st.loadMode==='assisted')return `asistencia ${st.assistanceKg||0} kg · PC ${st.bodyWeightKg??'—'} kg · ${reps} reps · carga efectiva ${st.effectiveLoadKg?.toFixed?.(1)??'—'} kg`;if(st.loadMode==='weighted')return `PC ${st.bodyWeightKg??'—'} kg + lastre ${st.ballastKg||0} kg · ${reps} reps · carga efectiva ${st.effectiveLoadKg?.toFixed?.(1)??'—'} kg`;return `peso corporal ${st.bodyWeightKg??'—'} kg · ${reps} reps`;}
+  if(oldFinish&&!window._mq201BWFinish){window._mq201BWFinish=true;window.finishSession=function(){if(activeSession)(activeSession.exercises||[]).forEach(ex=>{if(isBW(ex.exId))(ex.sets||[]).forEach(st=>normalizeBWSet(st,ex.exId,activeSession));});return oldFinish.apply(this,arguments);};}
+  function bwText(st,exId){return mq228StrengthSetText(st,exId);}
 
   function inferRunType(j,forced){
     if(forced&&RUN_TYPES[forced])return forced;const s=norm(j.tipoSesion||j.sessionSubtype||j.sesion||j.routineName);
@@ -14742,7 +14822,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
       const splits=s.running?.splits||s.importedRun?.splits||[];if(splits.length&&!body.querySelector('.mq201-splits'))body.insertAdjacentHTML('beforeend',`<div class="mq201-splits" style="padding:16px;border-top:1px solid var(--border)"><div class="section-label">Ritmos por kilómetro</div>${splits.map(x=>`<div style="display:grid;grid-template-columns:40px 1fr 1fr;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)"><strong>Km ${x.numero}</strong><span>${x.ritmo||fmt(x.ritmoSegKm)||'—'}/km</span><span>${x.frecuenciaCardiacaMedia?`FC ${x.frecuenciaCardiacaMedia}`:''}</span></div>`).join('')}</div>`);return r;};}
   window.exportMq201Lines=function(fechaInicio,fechaFin){const lines=[];(forge.sessions||[]).slice().sort((a,b)=>(a.date||0)-(b.date||0)).forEach(s=>{const d=new Date(s.date);if(fechaInicio&&d<fechaInicio||fechaFin&&d>fechaFin)return;const b=[];(s.exercises||[]).forEach(ex=>{if(isBW(ex.exId))(ex.sets||[]).filter(st=>st.done).forEach((st,i)=>b.push(`  ${getEx(ex.exId)?.name||ex.exId} S${i+1}: ${bwText(st,ex.exId)}`));});const splits=s.running?.splits||s.importedRun?.splits||[];if(!b.length&&!splits.length&&!s.intervalos)return;lines.push(`${dateStr(s.date)} - ${s.routineName||'Sesión'}`,...b);if(s.intervalos){const i=s.intervalos;lines.push(`  Intervalos: ${i.repeticionesCompletadas??'—'}/${i.repeticionesPlanificadas??'—'}`);(i.series||[]).forEach(sr=>lines.push(`  Serie ${sr.numero}: ${sr.distanciaMetros?sr.distanciaMetros+' m · ':''}${sr.duracionSegundos?fmt(sr.duracionSegundos)+' · ':''}${sr.ritmoSegKm?fmt(sr.ritmoSegKm)+'/km · ':''}${sr.frecuenciaCardiacaMedia?'FC '+sr.frecuenciaCardiacaMedia:''}`));}if(splits.length){lines.push('  Ritmos por kilómetro:');splits.forEach(x=>lines.push(`    Km ${x.numero}: ${x.ritmo||fmt(x.ritmoSegKm)||'—'}/km${x.frecuenciaCardiacaMedia?' · FC '+x.frecuenciaCardiacaMedia:''}${x.cadenciaMedia?' · cad '+x.cadenciaMedia:''}`));}lines.push('');});return lines;};
   const oldExport=window.exportarSemana;if(oldExport&&!window._mq201Export){window._mq201Export=true;window.exportarSemana=function(){const base=oldExport.apply(this,arguments);if(typeof base!=='string')return base;const extra=window.exportMq201Lines();if(!extra.length||base.includes('FUERZA RELATIVA Y RUNNING ESTRUCTURADO'))return base;const txt=base.replace(/\nGenerado por MELQART/,`\n-------------------------------\nFUERZA RELATIVA Y RUNNING ESTRUCTURADO\n\n${extra.join('\n')}Generado por MELQART`);try{navigator.clipboard?.writeText(txt);}catch{}return txt;};}
-  normalizeAllBW();saveDB();window.MELQART_VERSION=VERSION;document.title='MELQART 2.0.1';setTimeout(()=>{const el=document.getElementById('um-version');if(el)el.textContent=VERSION;try{renderRutinas();}catch{}},300);
+  normalizeAllBW();saveDB();window.MELQART_VERSION=APP_VERSION;document.title='MELQART '+APP_VERSION;setTimeout(()=>{const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;try{renderRutinas();}catch{}},300);
   window.mq201Diagnostico=()=>({version:VERSION,dataSchemaVersion:forge.dataSchemaVersion,bodyweightSessions:(forge.sessions||[]).filter(s=>(s.exercises||[]).some(ex=>isBW(ex.exId))).length,structuredRuns:(forge.sessions||[]).filter(s=>RUN_TYPES[s.sessionSubtype]).map(s=>({id:s.id,tipo:s.sessionSubtype,fecha:dateStr(s.date),intervalos:s.intervalos?.repeticionesCompletadas??null,parciales:(s.running?.splits||[]).length}))});
   console.info('MELQART 2.0.1: asistencia/lastre + intervalos + ritmos por kilómetro');
 })();
@@ -14767,35 +14847,8 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   }
   function isBW(id){return ALL_BW_IDS.has(id);}
   function canonicalId(id){return ALIAS_MAP[id]||id;}
-  function inferExternalLoad(st,exId){
-    const direct=num(st.externalLoadKg??st.cargaExternaKg);
-    if(direct!==null)return direct;
-    const mode=st.loadMode||st.modoCarga;
-    const assistance=num(st.assistanceKg??st.asistenciaKg)??0;
-    const ballast=num(st.ballastKg??st.lastreKg)??0;
-    if(mode==='assisted'||mode==='asistencia'||exId==='ex_dominadas_asist'||exId==='ex_fondos_asist')return -Math.abs(assistance);
-    if(mode==='weighted'||mode==='lastre')return Math.abs(ballast);
-    return 0;
-  }
-  function normalizeSet(st,exId,session){
-    if(!st)return st;
-    const external=inferExternalLoad(st,exId);
-    const sessionDate=dateOf(session?.date);
-    const bw=num(st.bodyWeightKg??st.pesoCorporalKg??session?.bodyWeightKg)??latestBodyWeight(sessionDate);
-    st.type='bodyweight';
-    st.externalLoadKg=external;
-    st.cargaExternaKg=external;
-    st.externalLoadMode=st.externalLoadMode||(external<0?'assistance':external>0?'ballast':'bodyweight');
-    st.bodyWeightKg=bw;
-    st.pesoCorporalKg=bw;
-    st.effectiveLoadKg=bw===null?null:Math.round((bw+external)*10)/10;
-    // Compatibilidad de lectura con 2.0.1, sin usarlos como fuente principal.
-    st.loadMode=external<0?'assisted':external>0?'weighted':'bodyweight';
-    st.assistanceKg=external<0?Math.abs(external):0;
-    st.ballastKg=external>0?external:0;
-    st.weight=0;
-    return st;
-  }
+  function inferExternalLoad(st,exId){return mq2110External(st,exId);}
+  function normalizeSet(st,exId,session){return mq228NormalizeRelative(st,exId,session);}
   function migrateExerciseAliases(){
     (forge.sessions||[]).forEach(session=>{
       const merged=[];
@@ -14803,13 +14856,11 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
         const oldId=ex.exId;
         const id=canonicalId(oldId);
         if(isBW(oldId)) (ex.sets||[]).forEach(st=>normalizeSet(st,oldId,session));
-        const existing=merged.find(x=>x.exId===id);
-        if(existing&&id!==oldId) existing.sets=[...(existing.sets||[]),...(ex.sets||[])];
-        else merged.push({...ex,exId:id});
+        merged.push({...ex,exId:id,...(oldId!==id?{legacyExerciseId:oldId}:{})});
       });
       session.exercises=merged;
       const bwSet=merged.flatMap(ex=>CANONICAL_IDS.has(ex.exId)?(ex.sets||[]):[]).find(st=>num(st.bodyWeightKg)!==null);
-      if(bwSet)session.bodyWeightKg=num(bwSet.bodyWeightKg);
+      if(bwSet&&num(session.bodyWeightKg)===null)session.bodyWeightKg=num(bwSet.bodyWeightKg);
     });
     (forge.routines||[]).forEach(r=>{
       if(!Array.isArray(r.exercises))return;
@@ -14843,7 +14894,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
       if(typeof autoCalcIMC==='function')autoCalcIMC(m);
       forge.bodyMetrics.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
     }
-    saveDB();
+    saveDB();if(activeSession)mq210PersistDraft();
     if(typeof rerenderActiveSessionExercises==='function')rerenderActiveSessionExercises();
     return true;
   }
@@ -14856,38 +14907,37 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   }
   window.mq202OpenSessionWeight=function(){ensureWeightModal();const inp=document.getElementById('mq202-weight-input');if(inp)inp.value=activeReferenceWeight()??'';openModal('modal-mq202-weight');setTimeout(()=>inp?.focus(),80);};
   window.mq202SaveSessionWeight=function(){const inp=document.getElementById('mq202-weight-input'),save=document.getElementById('mq202-save-weight');if(!setSessionWeight(inp?.value,!!save?.checked)){showToast('Ingresa un peso válido');return;}closeModal('modal-mq202-weight');showToast('Peso de referencia actualizado',1800,'ok');};
-  function externalMode(st){normalizeSet(st,'',activeSession);return st.externalLoadMode||(st.externalLoadKg<0?'assistance':st.externalLoadKg>0?'ballast':'bodyweight');}
+  function externalMode(st){return st.externalLoadMode||'unknown';}
   window.mq203SetExternalMode=function(ei,si,mode){
-    const ex=activeSession?.exercises?.[ei],st=ex?.sets?.[si];if(!st)return;
-    const amount=Math.abs(num(st.externalLoadKg)??0);
-    st.externalLoadMode=mode;
-    st.externalLoadKg=mode==='assistance'?-mq215Kg(amount):mode==='ballast'?mq215Kg(amount):0;
-    st.cargaExternaKg=st.externalLoadKg;
-    normalizeSet(st,ex.exId,activeSession);
-    st.externalLoadMode=mode;
-    rerenderActiveSessionExercises();
+    const ex=activeSession?.exercises?.[ei],st=ex?.sets?.[si];if(!st||!['assistance','ballast','bodyweight'].includes(mode))return;
+    const old=mq2110External(st,ex.exId),amount=old==null||mq228Mode(st.externalLoadMode)!==mode?null:Math.abs(old);
+    const ext=mode==='bodyweight'?0:amount>0?(mode==='assistance'?-amount:amount):null;
+    mq228WriteRelative(st,ext,'recorded',activeSession,mode);if(ext==null)st.done=false;
+    mq210PersistDraft();rerenderActiveSessionExercises();
   };
   window.mq202SetExternalLoad=function(ei,si,value){
     const ex=activeSession?.exercises?.[ei],st=ex?.sets?.[si];if(!st)return;
-    const amount=Math.abs(num(value)??0),mode=st.externalLoadMode||externalMode(st);
-    st.externalLoadKg=mode==='assistance'?-mq215Kg(amount):mode==='ballast'?mq215Kg(amount):0;
-    st.cargaExternaKg=st.externalLoadKg;
-    normalizeSet(st,ex.exId,activeSession);st.externalLoadMode=mode;
-    const hint=document.getElementById(`mq202-effective-${ei}-${si}`);if(hint)hint.textContent=st.effectiveLoadKg==null?'Sin peso ref.':`${st.effectiveLoadKg.toFixed(1)} kg efectivos`;
+    const amount=num(value),mode=externalMode(st);
+    const ext=mode==='bodyweight'?0:amount>0?(mode==='assistance'?-mq215Kg(amount):mq215Kg(amount)):null;
+    mq228WriteRelative(st,ext,'recorded',activeSession,mode);
+    if(ext==null||st.bodyWeightKg!=null&&st.bodyWeightKg+ext<=0)st.done=false;
+    document.getElementById('sr-'+ei+'-'+si)?.querySelector('.set-check')?.classList.toggle('done',!!st.done);
+    const hint=document.getElementById('mq202-effective-'+ei+'-'+si);if(hint)hint.textContent=ext==null?'Ingresa la carga':st.effectiveLoadKg==null?'Revisar peso de referencia':st.effectiveLoadKg.toFixed(1)+' kg efectivos';
+    mq210PersistDraft();
   };
-  function previousText(st,exId,session){if(!st)return '—';normalizeSet(st,exId,session);return `${signed(st.externalLoadKg)} kg · ${st.reps||0} reps`;}
+  function previousText(st,exId,session){return st?mq228LoadText(mq2110External(st,exId))+' · '+(st.reps||0)+' reps':'—';}
   function renderExternalRow(ei,si,set,ultSet){
-    const ex=activeSession.exercises[ei];normalizeSet(set,ex.exId,activeSession);if(ultSet)normalizeSet(ultSet,ex.exId);
-    const mode=set.externalLoadMode||(set.externalLoadKg<0?'assistance':set.externalLoadKg>0?'ballast':'bodyweight');
-    const amount=mode==='bodyweight'?'':Math.abs(num(set.externalLoadKg)??0);
+    const ex=activeSession.exercises[ei];normalizeSet(set,ex.exId,activeSession);
+    const mode=set.externalLoadMode||'unknown';
+    const amount=set.externalLoadKg==null||mode==='bodyweight'?'':Math.abs(set.externalLoadKg);
     const modeBtn=(m,label)=>`<button type="button" onclick="mq203SetExternalMode(${ei},${si},'${m}')" style="border:1px solid var(--border);background:${mode===m?'var(--ink)':'var(--bg)'};color:${mode===m?'var(--bg)':'var(--ink2)'};border-radius:8px;padding:5px 6px;font-size:8px;font-weight:800;line-height:1;white-space:nowrap">${label}</button>`;
     return `<div class="set-row mq202-external-row" id="sr-${ei}-${si}" style="background:${set.done?'rgba(22,163,74,.06)':'transparent'};grid-template-columns:28px .85fr 1.55fr .8fr auto;align-items:center">
       <div class="set-num" style="color:${set.done?'var(--green)':'var(--ink3)'}">${si+1}</div>
       <div style="font-size:9px;color:var(--ink3);line-height:1.3">${previousText(ultSet,ex.exId)}</div>
       <div>
         <div style="display:flex;gap:3px;justify-content:center;margin-bottom:5px">${modeBtn('assistance','ASIST.')}${modeBtn('bodyweight','LIBRE')}${modeBtn('ballast','LASTRE')}</div>
-        ${mode==='bodyweight'?`<div class="set-inp" style="display:flex;align-items:center;justify-content:center;min-height:42px;font-weight:800">0 kg</div>`:`<input class="set-inp" type="number" min="0" step="0.5" inputmode="decimal" placeholder="kg" value="${amount}" oninput="mq202SetExternalLoad(${ei},${si},this.value)">`}
-        <div id="mq202-effective-${ei}-${si}" style="font-size:9px;color:var(--ink3);text-align:center;margin-top:2px">${set.effectiveLoadKg==null?'Sin peso ref.':set.effectiveLoadKg.toFixed(1)+' kg efectivos'}</div>
+        ${mode==='bodyweight'?`<div class="set-inp" style="display:flex;align-items:center;justify-content:center;min-height:42px;font-weight:800">0 kg</div>`:`<input class="set-inp" type="number" min="0" step="0.5" inputmode="decimal" placeholder="kg" value="${amount}" ${mode==='unknown'?'disabled':''} oninput="mq202SetExternalLoad(${ei},${si},this.value)">`}
+        <div id="mq202-effective-${ei}-${si}" style="font-size:9px;color:var(--ink3);text-align:center;margin-top:2px">${set.externalLoadKg==null?'Elige modo y carga':set.effectiveLoadKg==null?'Revisar peso ref.':set.effectiveLoadKg.toFixed(1)+' kg efectivos'}</div>
       </div>
       <input class="set-inp" type="number" min="0" placeholder="reps" value="${set.reps||''}" oninput="updateSet(${ei},${si},'reps',this.value)" inputmode="numeric">
       <div class="set-check ${set.done?'done':''}" onclick="toggleSet(${ei},${si})"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
@@ -14908,14 +14958,14 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
     return html;
   };
   const prevAdd=window.addSetToEx;
-  window.addSetToEx=function(ei){const ex=activeSession?.exercises?.[ei];if(ex&&isBW(ex.exId)){const last=ex.sets?.[ex.sets.length-1]||{};ex.sets.push(normalizeSet({type:'bodyweight',done:false,reps:last.reps||0,externalLoadKg:num(last.externalLoadKg)??0,bodyWeightKg:activeReferenceWeight()},ex.exId,activeSession));rerenderActiveSessionExercises();return;}return prevAdd.apply(this,arguments);};
+  window.addSetToEx=function(ei){const ex=activeSession?.exercises?.[ei];if(ex&&isBW(ex.exId)){const last=ex.sets?.[ex.sets.length-1]||{};ex.sets.push(normalizeSet({type:'bodyweight',done:false,reps:last.reps||0,externalLoadKg:mq2110External(last,ex.exId),relativeLoadSource:last.relativeLoadSource||'unknown',bodyWeightKg:activeReferenceWeight()},ex.exId,activeSession));rerenderActiveSessionExercises();return;}return prevAdd.apply(this,arguments);};
   const prevFinish=window.finishSession;
   window.finishSession=function(){if(activeSession)(activeSession.exercises||[]).forEach(ex=>{if(isBW(ex.exId)){ex.exId=canonicalId(ex.exId);(ex.sets||[]).forEach(st=>normalizeSet(st,ex.exId,activeSession));}});return prevFinish.apply(this,arguments);};
-  function bwText(st,exId,session){normalizeSet(st,exId,session);const ext=signed(st.externalLoadKg);const mode=st.externalLoadKg<0?'asistencia':st.externalLoadKg>0?'lastre':'peso corporal';return `${st.reps||0} reps · carga externa ${ext} kg (${mode}) · peso corporal ${st.bodyWeightKg==null?'—':st.bodyWeightKg.toFixed(1)} kg · carga efectiva ${st.effectiveLoadKg==null?'—':st.effectiveLoadKg.toFixed(1)} kg`;}
+  function bwText(st,exId,session){return mq228StrengthSetText(st,exId,session);}
   const prevDetail=window.openSesDetail;
   window.openSesDetail=function(id){const r=prevDetail.apply(this,arguments);const s=(forge.sessions||[]).find(x=>x.id===id),body=document.getElementById('ses-detail-body');if(!s||!body)return r;body.querySelector('.mq201-bw-detail')?.remove();const rows=[];(s.exercises||[]).forEach(ex=>{if(CANONICAL_IDS.has(canonicalId(ex.exId)))(ex.sets||[]).filter(st=>st.done).forEach((st,i)=>rows.push(`<div style="padding:6px 0;border-bottom:1px solid var(--border)"><strong>${getEx(canonicalId(ex.exId))?.name||canonicalId(ex.exId)} · Serie ${i+1}</strong><br><span style="color:var(--ink2)">${bwText(st,ex.exId,s)}</span></div>`));});if(rows.length)body.insertAdjacentHTML('beforeend',`<div class="mq202-bw-detail" style="padding:16px;border-top:1px solid var(--border)"><div class="section-label">Fuerza relativa · carga externa</div><div style="font-size:12px;line-height:1.5">${rows.join('')}</div></div>`);return r;};
   window.exportMq201Lines=function(fechaInicio,fechaFin){const lines=[];(forge.sessions||[]).slice().sort((a,b)=>(a.date||0)-(b.date||0)).forEach(s=>{const d=new Date(s.date);if((fechaInicio&&d<fechaInicio)||(fechaFin&&d>fechaFin))return;const b=[];(s.exercises||[]).forEach(ex=>{if(CANONICAL_IDS.has(canonicalId(ex.exId)))(ex.sets||[]).filter(st=>st.done).forEach((st,i)=>b.push(`  ${getEx(canonicalId(ex.exId))?.name||canonicalId(ex.exId)} S${i+1}: ${bwText(st,ex.exId,s)}`));});const splits=s.running?.splits||s.importedRun?.splits||[];if(!b.length&&!splits.length&&!s.intervalos)return;lines.push(`${dateOf(s.date)} - ${s.routineName||'Sesión'}`,...b);if(s.intervalos){const i=s.intervalos;lines.push(`  Intervalos: ${i.repeticionesCompletadas??'—'}/${i.repeticionesPlanificadas??'—'}`);(i.series||[]).forEach(sr=>lines.push(`  Serie ${sr.numero}: ${sr.distanciaMetros?sr.distanciaMetros+' m · ':''}${sr.duracionSegundos?fmtTime(sr.duracionSegundos)+' · ':''}${sr.ritmoSegKm?fmtTime(sr.ritmoSegKm)+'/km · ':''}${sr.frecuenciaCardiacaMedia?'FC '+sr.frecuenciaCardiacaMedia:''}`));}if(splits.length){lines.push('  Ritmos por kilómetro:');splits.forEach(x=>lines.push(`    Km ${x.numero}: ${x.ritmo||(x.ritmoSegKm?fmtTime(x.ritmoSegKm):'—')}/km${x.frecuenciaCardiacaMedia?' · FC '+x.frecuenciaCardiacaMedia:''}${x.cadenciaMedia?' · cad '+x.cadenciaMedia:''}`));}lines.push('');});return lines;};
-  migrateExerciseAliases();saveDB();ensureWeightModal();window.MELQART_VERSION=VERSION;document.title='MELQART 2.0.3';setTimeout(()=>{const el=document.getElementById('um-version');if(el)el.textContent=VERSION;try{renderRutinas();}catch{}},350);
+  migrateExerciseAliases();saveDB();ensureWeightModal();window.MELQART_VERSION=APP_VERSION;document.title='MELQART '+APP_VERSION;setTimeout(()=>{const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;try{renderRutinas();}catch{}},350);
   window.mq203Diagnostico=()=>({version:VERSION,dataSchemaVersion:forge.dataSchemaVersion,latestBodyWeight:latestBodyWeight(),relativeStrengthSessions:(forge.sessions||[]).filter(s=>(s.exercises||[]).some(ex=>CANONICAL_IDS.has(canonicalId(ex.exId)))).map(s=>({id:s.id,date:dateOf(s.date),bodyWeightKg:s.bodyWeightKg,sets:(s.exercises||[]).filter(ex=>CANONICAL_IDS.has(canonicalId(ex.exId))).flatMap(ex=>(ex.sets||[]).map(st=>({exercise:canonicalId(ex.exId),reps:st.reps,externalLoadKg:st.externalLoadKg,effectiveLoadKg:st.effectiveLoadKg}))) }))});
   console.info('MELQART 2.0.3: selector asistencia/libre/lastre + carga externa normalizada');
 })();
@@ -14956,8 +15006,9 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
     ex_hip_thrust_maq:{movementId:'hip_thrust',familyId:'hip_extension',equipment:'machine',class:'compound',repRange:[8, 12],loadStep:null},
     ex_cable_pallof:{movementId:'pallof_press',familyId:'anti_rotation',equipment:'cable',class:'accessory',repRange:[10, 15],loadStep:null},
     ex_farmer_carry:{movementId:'farmer_carry',familyId:'carry',equipment:'dumbbell',availableLoads:[1,2,3,4,5,6,7,8,9,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40],class:'compound',metric:'load_duration',repRange:null,loadStep:2},
-    ex_dominadas:{movementId:'pull_up',familyId:'vertical_pull',equipment:'bodyweight',class:'compound',metric:'external_load',repRange:[5, 8],loadStep:2.5,supportsExternalLoad:true},
+    ex_dominadas:{movementId:'pull_up',familyId:'vertical_pull',equipment:'bodyweight',class:'compound',metric:'external_load',repRange:[5, 8],loadStep:2.5,assistanceStepKg:4,supportsExternalLoad:true},
     ex_press_incl_manc:{movementId:'incline_press',familyId:'horizontal_push',equipment:'dumbbell',availableLoads:[1,2,3,4,5,6,7,8,9,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40],class:'compound',repRange:[8, 12],loadStep:2},
+    ex_fondos_tricep:{movementId:'dip_triceps',familyId:'elbow_extension',equipment:'bodyweight',class:'accessory',metric:'external_load',repRange:[5,8],loadStep:2.5,assistanceStepKg:4,supportsExternalLoad:true},
     ex_fondos:{movementId:'dip',familyId:'vertical_push',equipment:'bodyweight',class:'compound',metric:'external_load',repRange:[5, 8],loadStep:2.5,assistanceStepKg:4,supportsExternalLoad:true},
     ex_facepull:{movementId:'face_pull',familyId:'scapular_pull',equipment:'cable',class:'accessory',repRange:[12, 15],loadStep:null},
     ex_correr:{movementId:'running',familyId:'cardio',equipment:'none',class:'cardio',metric:'pace'}
@@ -14970,7 +15021,8 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
     exerciseId:{type:'string',required:true},
     canonicalExerciseId:{type:'string',required:true},
     loadKg:{type:'number',unit:'kg',nullable:true},
-    externalLoadKg:{type:'number',unit:'kg',nullable:true,meaning:'negative=assistance, zero=bodyweight, positive=ballast'},
+    externalLoadKg:{type:'number',unit:'kg',nullable:true,meaning:'negative=assistance, zero=confirmed bodyweight, positive=ballast, null=unknown'},
+    relativeLoadSource:{type:'string',nullable:true,meaning:'recorded / prescribed / legacy / recovered / unknown / conflict'},
     bodyWeightKg:{type:'number',unit:'kg',nullable:true},
     effectiveLoadKg:{type:'number',unit:'kg',nullable:true,derived:'bodyWeightKg + externalLoadKg'},
     reps:{type:'number',unit:'repetitions',nullable:true},
@@ -15027,30 +15079,30 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
 
   function loadForSet(st,exId){
     const id=cid(exId),tx=progressionTaxonomy(id);
-    if(tx.metric==='external_load'){
-      const ext=n(st.externalLoadKg ?? st.cargaExternaKg);
-      if(ext!=null)return mq215Kg(ext);
-      // compatibilidad histórica: 0 en Dominadas/Fondos = peso corporal libre.
-      return n(st.weight)===0?0:null;
-    }
+    if(tx.metric==='external_load')return mq2110External(st,exId);
     return n(st.weight)==null?null:mq215Kg(st.weight);
   }
   function exposureFromSession(s,ex){
     const id=cid(ex.exId);
-    const metric=TAXONOMY[id]?.metric||'weight';
+    const metric=progressionTaxonomy(id).metric||'weight';
     const done=(ex.sets||[]).filter(st=>st.done===true && (n(st.reps)!=null || loadForSet(st,id)!=null || n(st.durationSeconds)!=null || st.time));
     if(!done.length)return null;
-    const loads=done.map(st=>loadForSet(st,id)).filter(v=>v!=null);
+    const loads=done.map(st=>loadForSet(st,ex.legacyExerciseId||ex.exId)).filter(v=>v!=null);
     const reps=done.map(st=>n(st.reps)).filter(v=>v!=null);
-    const durations=done.map(st=>{if(n(st.durationSeconds)!=null)return mq215Seconds(st.durationSeconds);const t=parseTimeStr(st.time||'');return (t.h*3600+t.m*60+t.s)||null;}).filter(v=>v!=null);
+    const durations=done.map(st=>{return mq212Duration(st)||null;}).filter(v=>v!=null);
     if(metric==='load_duration' && (!loads.length || !durations.length))return null;
     if(!reps.length && !['distance','load_duration'].includes(metric))return null;
-    return {date:dateOf(s.date),ts:s.date,sessionId:s.id,exerciseId:id,metric,loads,reps,durations,load:loads.length?mq215Kg(median(loads)):null,durationSeconds:durations.length?mq215Seconds(median(durations)):null,minDurationSeconds:durations.length?Math.min(...durations):null,minReps:reps.length?Math.min(...reps):null,totalReps:reps.reduce((a,b)=>a+b,0),sets:done.length,bodyWeightKg:n(s.bodyWeightKg),prescription:ex.prescription||null,rawSets:done};
+    return {date:dateOf(s.date),ts:s.date,sessionId:s.id,exerciseId:id,metric,loads,reps,durations,load:metric==='external_load'?(loads.length===done.length&&loads.every(v=>same(v,loads[0]))?loads[0]:null):loads.length?mq215Kg(median(loads)):null,durationSeconds:durations.length?mq215Seconds(median(durations)):null,minDurationSeconds:durations.length?Math.min(...durations):null,minReps:reps.length?Math.min(...reps):null,totalReps:reps.reduce((a,b)=>a+b,0),sets:done.length,bodyWeightKg:metric==='external_load'?mq228BodyWeight(done[0],s):n(s.bodyWeightKg),prescription:ex.prescription||null,rawSets:done,attemptedSets:(ex.sets||[]).length};
   }
   function historyFor(exId,limit=8,routine){
     const id=cid(exId),rows=[];
-    (forge.sessions||[]).forEach(s=>(s.exercises||[]).forEach(ex=>{ if(cid(ex.exId)!==id)return; if(routine && ex.executionMode && routine.exerciseModes?.[exId] && ex.executionMode!==routine.exerciseModes[exId])return; const x=exposureFromSession(s,ex); if(x)rows.push(x); }));
-    return rows.sort((a,b)=>a.ts-b.ts).slice(-limit);
+    (forge.sessions||[]).forEach(s=>{
+      const blocks=(s.exercises||[]).filter(ex=>cid(ex.exId)===id&&!(routine&&ex.executionMode&&routine.exerciseModes?.[exId]&&ex.executionMode!==routine.exerciseModes[exId]));
+      if(!blocks.length)return;
+      const ex=blocks.length===1?blocks[0]:{...blocks[0],sets:blocks.flatMap(x=>x.sets||[]),prescription:null};
+      const x=exposureFromSession(s,ex);if(x)rows.push(x);
+    });
+    return rows.filter(x=>x.date<=today()).sort((a,b)=>a.ts-b.ts).slice(-limit);
   }
 
   function derivedStep(history, fallback){
@@ -15067,11 +15119,11 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   }
   function equipmentStep(exId,history,fallback){
     const tx=progressionTaxonomy(cid(exId)),last=history.at(-1)?.load;
-    if(tx.assistanceStepKg && last<0)return Math.min(tx.assistanceStepKg,-last);
+    if(tx.metric==='external_load'){const step=last<0?Math.min(tx.assistanceStepKg||4,-last):tx.loadStep||2.5;const observed=history.map(x=>x.load).filter(v=>v!=null&&v>last&&(last>=0||v<=0)).sort((a,b)=>a-b)[0];return observed!=null?Math.min(step,mq215Kg(observed-last)):step;}
     const loads=equipmentLoads(exId);
     if(loads){const next=loads.find(x=>x>last);return next!=null?mq215Kg(next-last):null;}
     if(['barbell','barbell_or_smith'].includes(tx.equipment))return 5;
-    return derivedStep(history,fallback);
+    const next=history.map(x=>x.load).filter(v=>v!=null&&v>last).sort((a,b)=>a-b)[0];return next!=null?mq215Kg(next-last):null;
   }
   function equipmentTarget(exId,last,value,decision){
     if(value==null || last==null)return value;
@@ -15088,55 +15140,52 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   }
   function evaluateExercise(exId,routine){
     const id=cid(exId),tx=progressionTaxonomy(id),cfg=planForExercise(exId,routine);
-    const hist=historyFor(id,5,routine),last=hist.at(-1);
+    const all=historyFor(id,8,routine),relative=tx.metric==='external_load',hist=relative?all.filter(x=>x.load!=null):all.slice(-5),last=hist.at(-1);
+    const latestUnknown=relative&&all.at(-1)?.load==null&&!!all.length;
     const explicit=routine?.exercisePlan?.[id]?.progressionRepRange;
     const range=Array.isArray(explicit)&&explicit.length===2?explicit:PROGRESSION_RANGES2111[id]||cfg.repRange||[5,8];
     const result={exerciseId:id,name:getEx(id)?.name||getEx(exId)?.name||id,status:'SIN_DATOS',decision:'maintain',confidence:'baja',targetLoad:null,targetReps:range[0],targetSets:cfg.sets,repRange:range,evidence:[],history:hist.map(x=>({date:x.date,load:x.load,reps:x.reps,sets:x.sets})),cycle:routine?.cycle??null};
-    if(tx.metric==='load_duration'){result.targetReps=null;result.repRange=null;result.durationRangeSeconds=[30,45];result.targetDurationSeconds=last?.minDurationSeconds||30;}
+    if(tx.metric==='load_duration'){result.targetReps=null;result.repRange=null;result.durationRangeSeconds=id==='ex_farmer_carry'?[30,40]:[25,40];result.targetDurationSeconds=last?.minDurationSeconds||30;}
     if(id==='ex_saltos_cajon'||getEx(id)?.type==='plyo'){
       result.status='CALIDAD';result.targetLoad=null;result.targetReps=4;
       result.targetRepsBySet=Array.from({length:cfg.sets||2},()=>4);
       result.evidence.push('Potencia: 3–5 saltos de calidad; detener si cae la ejecución. Sin incremento automático de peso o repeticiones.');return result;
     }
-    if(!last){result.evidence.push('Sin histórico comparable: registrar una primera exposición, sin inventar carga.');return result;}
+    if(!last){result.evidence.push(relative?'Sin carga externa verificable: elegir asistencia, libre o lastre; no se presume 0 kg.':'Sin histórico comparable: registrar una primera exposición, sin inventar carga.');return result;}
     result.targetLoad=last.load;result.daysSinceLastExposure=dayDiff(last.date,today());result.confidence='media';result.status='CONSOLIDANDO';
     const expected=cfg.sets||Number(last.prescription?.targetSets)||Math.max(...hist.map(x=>x.sets));result.targetSets=expected;
-    function qualifies(x){return x.sets===expected && x.rawSets.every(st=>st.done===true && Number(st.reps)>=range[1] && same(loadForSet(st,id),last.load));}
-    const complete=last.sets>=expected && last.rawSets.slice(0,expected).every(st=>st.done===true && Number(st.reps)>0 && same(loadForSet(st,id),last.load));
-    const recent=hist.slice(-2),days=result.daysSinceLastExposure;
-    const gap=hist.length>=2?dayDiff(hist.at(-2).date,last.date):0;
-    if(days>14){
-      result.decision='reentry';result.status='REENTRADA';
-      if(days>21 && tx.metric!=='external_load' && last.load!=null)result.targetLoad=equipmentTarget(id,last.load,last.load*.925,'reentry');
-      result.evidence.push('Adaptación tras interrupción: no subir carga; volver a consolidar dos exposiciones comparables.');
-    }else if(tx.metric==='load_duration'){
-      result.evidence.push('Mantener carga y segundos con buena postura; no convertir duración en repeticiones.');
-    }else if(!complete){
-      result.decision='repeat';result.evidence.push('Faltan series completas a la carga objetivo; repetir prescripción.');
-    }else if(recent.length===2 && recent.every(qualifies)){
+    const timed=tx.metric==='load_duration';
+    const bounds=timed?(id==='ex_farmer_carry'?[30,40]:(routine?.exercisePlan?.[id]?.durationRangeSeconds||[25,40])):range;
+    const increment=timed?5:1;
+    if(timed)result.durationRangeSeconds=bounds;
+    function measure(st){if(!timed)return Number(st.reps)||0;return mq212Duration(st);}
+    function goal(x){const v=Number(timed?x.prescription?.targetDurationSeconds:x.prescription?.targetReps);return v>0?v:Math.max(bounds[0],...x.rawSets.map(measure));}
+    function comparable(x){return x.load!=null&&last.load!=null&&same(x.load,last.load);}
+    function fulfilled(x,target){return comparable(x)&&x.rawSets.length>=expected&&x.rawSets.slice(0,expected).every(st=>st.done===true&&measure(st)>=target&&same(loadForSet(st,id),last.load));}
+    function failure(x){return comparable(x)&&x.rawSets.length>=expected&&x.rawSets.slice(0,expected).every(st=>same(loadForSet(st,id),last.load)&&measure(st)>0)&&!fulfilled(x,goal(x));}
+    const priorTarget=Math.min(bounds[1],goal(last)), recent=(relative?all:hist).slice(-2), days=result.daysSinceLastExposure;
+    let target=priorTarget;
+    if(latestUnknown){result.decision='repeat';result.confidence='baja';result.evidence.push('Última sesión con carga desconocida o mixta. Se conserva la última carga comprobable, sin progresar hasta revisar.');target=Math.min(bounds[1],Math.max(bounds[0],priorTarget));}
+    else if(days>14){const achieved=last.rawSets.filter(st=>same(loadForSet(st,id),last.load)).map(measure).filter(v=>v>0);if(achieved.length)target=Math.min(bounds[1],Math.min(...achieved));result.decision='reentry';result.status='REENTRADA';result.evidence.push('Retorno tras '+days+' días: conservar última carga y rendimiento realizado; comprobar tolerancia antes de avanzar.');}
+    else if(!fulfilled(last,priorTarget)){
+      result.decision='repeat';result.evidence.push('Cumplimiento parcial o historial incompleto: repetir objetivo.');
+      if(recent.length===2&&recent.every(failure)){
+        if(priorTarget>bounds[0]){target=Math.max(bounds[0],priorTarget-increment);result.evidence.push('Dos incumplimientos registrados: reducir solo el objetivo de repeticiones o tiempo.');}
+        else if((relative?all:hist).slice(-3).length===3&&(relative?all:hist).slice(-3).every(x=>failure(x)&&goal(x)<=bounds[0])){
+          const loads=equipmentLoads(id);const lower=loads?loads.filter(v=>v<last.load).at(-1):hist.map(x=>x.load).filter(v=>v!=null&&v<last.load).sort((a,b)=>b-a)[0];
+          const less=relative?(last.load>0?Math.max(0,mq215Kg(last.load-(tx.loadStep||2.5))):mq215Kg(last.load-(tx.assistanceStepKg||4))):lower;
+          if(less!=null&&(!relative||last.bodyWeightKg!=null&&last.bodyWeightKg+less>0&&(last.load-less)/(last.bodyWeightKg+last.load)<=.10)){result.targetLoad=less;result.decision='reduce';result.status='REGRESION';result.evidence.push(relative?'Tres incumplimientos al mínimo: reducir dificultad (más asistencia o menos lastre).':'Tres incumplimientos registrados al mínimo actual: escalón inferior conocido.');}
+        }
+      }
+    }else if(priorTarget<bounds[1]){target=Math.min(bounds[1],priorTarget+increment);result.decision='increase_reps';result.status='PROGRESANDO';result.evidence.push(timed?'Aumentar duración de todas las series.':'Todas las series cumplidas: aumentar una repetición por serie.');}
+    else if(recent.length===2&&recent.every(x=>fulfilled(x,bounds[1]))){
       const step=equipmentStep(id,hist,cfg.loadStep),next=step?equipmentTarget(id,last.load,last.load+step,'increase_load'):null;
       const effective=tx.metric==='external_load'?(last.bodyWeightKg!=null?last.bodyWeightKg+last.load:null):last.load;
-      const relative=next!=null && effective>0?(next-last.load)/effective:null;
-      if(next!=null && relative!=null && relative<=.10){
-        result.targetLoad=next;result.targetReps=range[0];result.decision='increase_load';result.status='PROGRESANDO';result.evidence.push('Dos exposiciones completas al techo del rango.');
-      }else result.evidence.push(next==null?'No hay siguiente carga disponible confirmada.':'Salto superior al 10% o sin referencia suficiente: mantener carga; no forzar ni ampliar automáticamente el rango del ciclo.');
-    }else{
-      result.decision='increase_reps';result.evidence.push('Mantener carga; avanzar una repetición en TODAS las series solo al completar la meta anterior.');
-    }
-    if(tx.metric!=='load_duration'){
-      const prescribed=Number(last.prescription?.targetReps);
-      const priorTarget=Number.isFinite(prescribed)&&prescribed>0?prescribed:Math.max(...last.reps,range[0]);
-      let target=Math.min(range[1],Math.max(range[0],priorTarget));
-      if(result.decision==='increase_load'||result.decision==='reentry')target=range[0];
-      else if(result.decision==='increase_reps'){
-        const achieved=complete&&last.rawSets.slice(0,expected).every(st=>Number(st.reps)>=target);
-        if(achieved && target<range[1])target++;
-        else {result.decision=achieved?'maintain':'repeat';result.evidence=['Consolidar o repetir la meta anterior antes de progresar.'];}
-      }
-      result.targetReps=target;
-      result.targetRepsBySet=Array.from({length:expected},()=>target);
-      result.evidence.push(`Objetivo uniforme: ${expected} series de ${target}. Si falta una, repetir la misma meta.`);
-    }
+      if(next!=null&&effective>0&&(next-last.load)/effective<=.10){result.targetLoad=next;target=bounds[0];result.decision='increase_load';result.status='PROGRESANDO';result.evidence.push(relative?'Dos sesiones completas al máximo: '+(last.load<0?'reducir asistencia':'aumentar lastre')+' y volver al mínimo de repeticiones.':'Dos sesiones completas al máximo: subir al escalón disponible.');}
+      else result.evidence.push('Sin incremento disponible confirmado o salto superior al 10%: mantener.');
+    }else result.evidence.push('Primera sesión al máximo: consolidar antes de subir carga.');
+    if(timed){result.targetDurationSeconds=target;result.targetReps=null;}else{result.targetReps=target;result.targetRepsBySet=Array.from({length:expected},()=>target);}
+    result.evidence.unshift(`Última exposición: ${last.date}, ${relative?mq228LoadText(last.load):(last.load??'sin carga')+' kg'}, objetivo ${priorTarget}.`);
     if(result.targetLoad!=null)result.targetLoad=mq215Kg(result.targetLoad);
     return result;
   }
@@ -15155,8 +15204,8 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   window.mq210EvaluateRoutine=evaluateRoutine;
 
   function fmtLoad(x,id){
+    if(TAXONOMY[cid(id)]?.metric==='external_load')return mq228LoadText(x);
     if(x==null)return 'Siguiente carga disponible';
-    if(TAXONOMY[cid(id)]?.metric==='external_load')return `${x>0?'+':''}${mq215KgText(x)} kg externos`;
     return `${mq215KgText(x)} kg`;
   }
   function decisionLabel(x){return ({increase_load:'Subir carga',increase_reps:'Subir reps',maintain:'Mantener',reduce:'Reducir',repeat:'Repetir',reentry:'Reentrada'})[x]||x;}
@@ -15164,7 +15213,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   window.mq210OpenRoutineRecommendation=function(routineId){
     const rec=evaluateRoutine(routineId);if(!rec)return;window.mq217Preview=JSON.parse(JSON.stringify(rec));
     document.getElementById('mq210-rec-modal')?.remove();
-    const rows=rec.items.map(x=>`<div style="padding:12px 0;border-bottom:1px solid var(--border)"><div style="display:flex;justify-content:space-between;gap:8px"><strong>${x.name}</strong><span style="font-size:10px;font-weight:800;color:var(--p)">${decisionLabel(x.decision)}</span></div><div style="font-size:13px;margin-top:5px;color:var(--ink2)">${fmtLoad(x.targetLoad,x.exerciseId)} · ${x.targetDurationSeconds!=null?fmtTimeStr(x.targetDurationSeconds):(x.targetRepsBySet?.join(' / ')??x.targetReps??'—')+' reps'}${x.repRange?` · rango ${x.repRange[0]}–${x.repRange[1]}`:x.durationRangeSeconds?' · referencia 30–45 s':''}${x.targetSets?` · ${x.targetSets} series`:''}</div><div style="font-size:10px;color:var(--ink3);margin-top:4px">${x.evidence.join(' ')}</div></div>`).join('');
+    const rows=rec.items.map(x=>`<div style="padding:12px 0;border-bottom:1px solid var(--border)"><div style="display:flex;justify-content:space-between;gap:8px"><strong>${x.name}</strong><span style="font-size:10px;font-weight:800;color:var(--p)">${decisionLabel(x.decision)}</span></div><div style="font-size:13px;margin-top:5px;color:var(--ink2)">${fmtLoad(x.targetLoad,x.exerciseId)} · ${x.targetDurationSeconds!=null?fmtTimeStr(x.targetDurationSeconds):(x.targetRepsBySet?.join(' / ')??x.targetReps??'—')+' reps'}${x.repRange?` · rango ${x.repRange[0]}–${x.repRange[1]}`:x.durationRangeSeconds?' · referencia '+x.durationRangeSeconds.join('–')+' s':''}${x.targetSets?` · ${x.targetSets} series`:''}</div><div style="font-size:10px;color:var(--ink3);margin-top:4px">${x.evidence.join(' ')}</div></div>`).join('');
     const bg=document.createElement('div');bg.id='mq210-rec-modal';bg.className='modal-bg on';bg.innerHTML=`<div class="modal"><div class="modal-handle"></div><div class="modal-head"><div><div class="modal-title">Recomendación de hoy</div><div style="font-size:10px;color:var(--ink3);margin-top:2px">${rec.routineName} · ${rec.state}</div></div><button class="bicon" onclick="document.getElementById('mq210-rec-modal')?.remove()">×</button></div><div class="modal-body">${rows}<button class="btn btn-p" style="margin-top:16px" onclick="document.getElementById('mq210-rec-modal')?.remove();mq210StartRecommended('${routineId}')">▶ Iniciar con recomendación</button></div></div>`;
     bg.addEventListener('click',e=>{if(e.target===bg)bg.remove()});document.body.appendChild(bg);
   };
@@ -15183,7 +15232,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
         st.done=false;delete st.rir;delete st.targetRIR;delete st._ladoL;delete st._ladoR;
         st._pesoSugerido=item.targetLoad??0;st._fuente='progresión';
         if(TAXONOMY[cid(ex.exId)]?.metric==='external_load'){
-          if(item.targetLoad!=null){st.externalLoadKg=mq215Kg(item.targetLoad);st.cargaExternaKg=st.externalLoadKg;st.externalLoadMode=item.targetLoad<0?'assistance':item.targetLoad>0?'ballast':'bodyweight';}
+          mq228WriteRelative(st,item.targetLoad,'prescribed',activeSession);
           st.reps=item.targetRepsBySet?.[si]??item.targetReps??st.reps;
         } else if(TAXONOMY[cid(ex.exId)]?.metric==='load_duration'){
           st.weight=item.targetLoad==null?'':mq215Kg(item.targetLoad);
@@ -15231,6 +15280,7 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   };
   function restoreDraft(){
     if(activeSession)return false;let d=null;try{d=JSON.parse(mqStorage.getItem(DRAFT_KEY)||'null')}catch(e){}if(!d?.session)return false;
+    if((forge.sessions||[]).some(s=>s.id===d.session.id)){mqStorage.removeItem(DRAFT_KEY);return false;}
     const age=Date.now()-Number(d.savedAt||0);if(age>1000*60*60*24*2){mqStorage.removeItem(DRAFT_KEY);return false;}
     activeSession=d.session;_iniciarTimerSesion();_sesAccum=Math.max(0,Number(d.elapsed||0));_sesStartTs=Date.now();sesSeconds=_sesAccum;renderTrain();showToast('Sesión en curso restaurada',2600,'ok');return true;
   }
@@ -15238,28 +15288,28 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
     const old=window[fn];if(typeof old!=='function')return;window[fn]=function(){const r=old.apply(this,arguments);setTimeout(mq210PersistDraft,0);return r;};
   });
   const oldStart=window.iniciarRutina;window.iniciarRutina=function(){const r=oldStart.apply(this,arguments);setTimeout(mq210PersistDraft,0);return r;};
-  const oldFinish210=window.finishSession;window.finishSession=function(){const r=oldFinish210.apply(this,arguments);setTimeout(()=>mqStorage.removeItem(DRAFT_KEY),0);return r;};
+  const oldFinish210=window.finishSession;window.finishSession=function(){const r=oldFinish210.apply(this,arguments);mq210PersistDraft();return r;};
   document.addEventListener('visibilitychange',()=>{if(document.hidden)mq210PersistDraft();});
   window.addEventListener('pagehide',mq210PersistDraft);
   setInterval(()=>{if(activeSession)mq210PersistDraft();},15000);
 
   function applyVersion(){
-    window.MELQART_VERSION=BUILD.version;
-    document.title='MELQART '+BUILD.version;
-    const el=document.getElementById('um-version');if(el)el.textContent=BUILD.version;
+    window.MELQART_VERSION=APP_VERSION;
+    document.title='MELQART '+APP_VERSION;
+    const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;
   }
 
   window.mq210Audit=function(){
     const critical=[];const warn=[];
-    if(window.MELQART_VERSION!==BUILD.version)critical.push('version_runtime');
-    if(document.title!==`MELQART ${BUILD.version}`)critical.push('version_title');
+    if(window.MELQART_VERSION!==APP_VERSION)critical.push('version_runtime');
+    if(document.title!==`MELQART ${APP_VERSION}`)critical.push('version_title');
     if(!Array.isArray(forge.sessions))critical.push('sessions_array');
     if(!Array.isArray(forge.routines))critical.push('routines_array');
     ['r_lunes','r_martes','r_mierco','r_jueves','r_jueves_noche','r_viernes','r_cardio'].forEach(id=>{if(!(forge.routines||[]).some(r=>r.id===id))critical.push('routine_'+id);});
     ['ex_dominadas','ex_fondos'].forEach(id=>{if(!TAXONOMY[id]?.supportsExternalLoad)critical.push('external_load_'+id);});
     Object.keys(TAXONOMY).forEach(id=>{if(!(forge.exercises||[]).some(e=>cid(e.id)===id)&&id!=='ex_correr')warn.push('taxonomy_without_entity_'+id);});
     const duplicateIds=(forge.exercises||[]).map(e=>e.id).filter((id,i,a)=>a.indexOf(id)!==i);if(duplicateIds.length)critical.push('duplicate_exercise_ids');
-    return {build:BUILD,pass:critical.length===0,critical,warnings:warn,counts:{sessions:forge.sessions?.length||0,routines:forge.routines?.length||0,exercises:forge.exercises?.length||0},draftPresent:!!mqStorage.getItem(DRAFT_KEY),taxonomyEntries:Object.keys(TAXONOMY).length};
+    return {build:window.MELQART_BUILD,pass:critical.length===0,critical,warnings:warn,counts:{sessions:forge.sessions?.length||0,routines:forge.routines?.length||0,exercises:forge.exercises?.length||0},draftPresent:!!mqStorage.getItem(DRAFT_KEY),taxonomyEntries:Object.keys(TAXONOMY).length};
   };
 
   // Tests unitarios de reglas centrales (no alteran datos reales).
@@ -15293,8 +15343,8 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
   if(ex){ex.taxonomy={...(ex.taxonomy||{}),movementId:'farmer_carry',familyId:'carry',equipment:'dumbbell',class:'compound',metric:'load_duration',repRange:null,loadStep:2};}
   const routine=(forge.routines||[]).find(r=>r.id==='r_jueves');
   if(routine?.exercisePlan?.ex_farmer_carry){delete routine.exercisePlan.ex_farmer_carry.reps;routine.exercisePlan.ex_farmer_carry.durationSeconds=routine.exercisePlan.ex_farmer_carry.durationSeconds||30;}
-  window.MELQART_BUILD=BUILD211;window.MELQART_VERSION=BUILD211.version;
-  function apply(){document.title='MELQART '+BUILD211.version;const el=document.getElementById('um-version');if(el)el.textContent=BUILD211.version;}
+  window.MELQART_BUILD=BUILD211;window.MELQART_VERSION=APP_VERSION;
+  function apply(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
   window.mq211Audit=function(){
     const base=typeof window.mq210Audit==='function'?window.mq210Audit():null;
     const critical=[],warnings=[];
@@ -15315,40 +15365,40 @@ setTimeout(()=>{const el=document.getElementById('um-version'); if(el) el.textCo
 
 (function mq212Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.2',basedOn:'2.1.1'});
- window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function apply212(){document.title='MELQART '+build.version;const el=document.getElementById('um-version');if(el)el.textContent=build.version;}
+ window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function apply212(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
  apply212();setTimeout(apply212,600);setTimeout(apply212,2400);
  console.info('MELQART 2.1.2 · base 2.1.1 · carga + segundos');
 })();
 
 (function mq213Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.3',basedOn:'2.1.2'});
- window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function apply213(){document.title='MELQART '+build.version;const el=document.getElementById('um-version');if(el)el.textContent=build.version;}
+ window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function apply213(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
  apply213();setTimeout(apply213,700);setTimeout(apply213,2600);
  console.info('MELQART 2.1.3 · base 2.1.2 · importación de carrera ES/EN');
 })();
 
 (function mq214Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.4',basedOn:'2.1.3'});
- window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function apply214(){document.title='MELQART '+build.version;const el=document.getElementById('um-version');if(el)el.textContent=build.version;}
+ window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function apply214(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
  apply214();setTimeout(apply214,800);setTimeout(apply214,2800);
  console.info('MELQART 2.1.4 · base 2.1.3 · histórico de recomendaciones corregido');
 })();
 
 (function mq215Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.5',basedOn:'2.1.4'});
- window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function apply215(){document.title='MELQART '+build.version;const el=document.getElementById('um-version');if(el)el.textContent=build.version;}
+ window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function apply215(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
  apply215();setTimeout(apply215,900);setTimeout(apply215,3000);
  console.info('MELQART 2.1.5 · base 2.1.4 · precisión y cargas disponibles');
 })();
 
 (function mq216Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.6',basedOn:'2.1.5'});
- window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function apply216(){document.title='MELQART '+build.version;const el=document.getElementById('um-version');if(el)el.textContent=build.version;}
+ window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function apply216(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
  apply216();setTimeout(apply216,1000);setTimeout(apply216,3200);
 })();
 
@@ -15359,50 +15409,50 @@ function mq217SetRIR(ei,si,value){
 }
 (function mq217Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.7',basedOn:'2.1.6'});
- window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function apply217(){document.title='MELQART '+build.version;const el=document.getElementById('um-version');if(el)el.textContent=build.version;}
+ window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function apply217(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
  apply217();setTimeout(apply217,1100);setTimeout(apply217,3400);
 })();
 
 (function mq218Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.8',basedOn:'2.1.7'});
- window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function apply218(){document.title='MELQART '+build.version;const el=document.getElementById('um-version');if(el)el.textContent=build.version;}
+ window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function apply218(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
  apply218();setTimeout(apply218,1200);setTimeout(apply218,3600);
 })();
 
 (function mq219Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.9',basedOn:'2.1.8'});
- window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function apply219(){document.title='MELQART '+build.version;const el=document.getElementById('um-version');if(el)el.textContent=build.version;}
+ window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function apply219(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
  apply219();setTimeout(apply219,1300);setTimeout(apply219,3800);
 })();
 
 (function mq2110Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.10',basedOn:'2.1.9'});
- window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function apply2110(){document.title='MELQART '+build.version;const el=document.getElementById('um-version');if(el)el.textContent=build.version;}
+ window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function apply2110(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
  apply2110();setTimeout(apply2110,1400);setTimeout(apply2110,4000);
 })();
 
 (function mq2111Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.11',basedOn:'2.1.10'});
- window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function apply2111(){document.title='MELQART '+build.version;const el=document.getElementById('um-version');if(el)el.textContent=build.version;}
+ window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function apply2111(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
  apply2111();setTimeout(apply2111,1500);setTimeout(apply2111,4200);
 })();
 
 (function mq2112Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.12',basedOn:'2.1.11'});
- window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function apply2112(){document.title='MELQART '+build.version;const el=document.getElementById('um-version');if(el)el.textContent=build.version;}
+ window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function apply2112(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
  apply2112();setTimeout(apply2112,1600);setTimeout(apply2112,4400);
 })();
 
 (function mq2113Build(){
  const build=Object.freeze({...window.MELQART_BUILD,version:'2.1.13',basedOn:'2.1.12'});
- window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function apply2113(){document.title='MELQART '+build.version;const el=document.getElementById('um-version');if(el)el.textContent=build.version;}
+ window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function apply2113(){document.title='MELQART '+APP_VERSION;const el=document.getElementById('um-version');if(el)el.textContent=APP_VERSION;}
  apply2113();setTimeout(apply2113,1700);setTimeout(apply2113,4600);
 })();
 
@@ -15444,7 +15494,7 @@ function mq220Banner(){mq220State();const host=document.getElementById('home-pla
  const oldHome=window.renderHome;window.renderHome=function(){mq220State();const r=oldHome.apply(this,arguments);setTimeout(mq220Banner,0);return r;};
  const oldWeek=semanaActualPlan;semanaActualPlan=function(p){return p?mq220Week(p):null;};
  const oldFinish=window.finishSession;window.finishSession=function(){if(typeof activeSession!=='undefined'&&activeSession){const date=activeSession.actualDate||mq220Day(activeSession.date||new Date());const p=mq220CycleAt(date);activeSession.cycleId=p?.id??null;activeSession.cycleWeek=p?mq220Week(p,date):null;}return oldFinish.apply(this,arguments);};
- const build=Object.freeze({...window.MELQART_BUILD,version:'2.2.1',basedOn:'2.2.0'});window.MELQART_BUILD=build;window.MELQART_VERSION=build.version;
- function version(){document.title='MELQART 2.2.1';const e=document.getElementById('um-version');if(e)e.textContent='2.2.1';}
+ const build=Object.freeze({...window.MELQART_BUILD,version:'2.2.1',basedOn:'2.2.0'});window.MELQART_BUILD=build;window.MELQART_VERSION=APP_VERSION;
+ function version(){document.title='MELQART '+APP_VERSION;const e=document.getElementById('um-version');if(e)e.textContent=APP_VERSION;}
  mq220State();version();setTimeout(()=>{version();mq220Banner();},4800);setTimeout(mq220Banner,100);setInterval(mq220Banner,60000);
 })();

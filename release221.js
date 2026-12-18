@@ -49,7 +49,7 @@ function mq221Totals(x){const out={};for(const r of Object.values(x.d.meals))if(
 function mq221Usage(key){const data=JSON.parse(mqStorage.getItem('melqart_usage221')||'{}'),date=today();data[date]||={};data[date][key]=(data[date][key]||0)+1;for(const d of Object.keys(data))if(d<mq220Add(date,-365))delete data[d];mqStorage.setItem('melqart_usage221',JSON.stringify(data));}
 function mq221UsageOpen(days=30){const data=JSON.parse(mqStorage.getItem('melqart_usage221')||'{}'),rows={};for(const [date,events] of Object.entries(data))if(date>=mq220Add(today(),1-days))for(const [k,v] of Object.entries(events)){rows[k]||={count:0,days:0,last:''};rows[k].count+=v;rows[k].days++;rows[k].last=date>rows[k].last?date:rows[k].last;}const known=['home','train','progress','food','perfil','food:registro','food:ideas','food:pauta','perfil:habitos','perfil:plan','perfil:logros','progress:ejercicios','progress:cuerpo','progress:fotos','progress:plan','progress:recuperacion'];for(const k of known)rows[k]||={count:0,days:0,last:'—'};mq221Dialog('Auditoría de uso',`<p>Datos locales desde la instalación. Cero no significa obsoleto.</p>${[7,30,90,365].map(n=>`<button class="btn btn-s btn-sm" onclick="mq221UsageOpen(${n})">${n} días</button>`).join('')}<p>Periodo: ${days} días</p>${Object.entries(rows).sort((a,b)=>b[1].count-a[1].count).map(([k,v])=>`<p>${mq221E(k)} · ${v.count} usos · ${v.days} días · ${v.last}</p>`).join('')}<p>Revisar pantallas sin uso tras 30 días; evaluar ocultamiento tras 90. No eliminar automáticamente.</p>`);}
 async function mq221Hash(s){const a=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(a)].map(x=>x.toString(16).padStart(2,'0')).join('');}
-async function mq221Backup(){const payload={forge:JSON.parse(JSON.stringify(forge)),storage:mqStorage.snapshot()};const text=JSON.stringify(payload),manifest={schema:'melqart_backup_v1',version:'2.2.5',createdAt:new Date().toISOString(),sha256:await mq221Hash(text),counts:Object.fromEntries(Object.entries(forge).filter(([,v])=>Array.isArray(v)).map(([k,v])=>[k,v.length]))};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({manifest,payload})],{type:'application/json'}));a.download='MELQART_BACKUP_'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);mq221Usage('backup');}
+async function mq221Backup(){const payload={forge:JSON.parse(JSON.stringify(forge)),storage:mqStorage.snapshot()};const text=JSON.stringify(payload),manifest={schema:'melqart_backup_v1',version:APP_VERSION,createdAt:new Date().toISOString(),sha256:await mq221Hash(text),counts:Object.fromEntries(Object.entries(forge).filter(([,v])=>Array.isArray(v)).map(([k,v])=>[k,v.length]))};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({manifest,payload})],{type:'application/json'}));a.download='MELQART_BACKUP_'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);mq221Usage('backup');}
 function mq221RestoreOpen(){mq221Dialog('Restaurar respaldo','<p>Restauración completa: reemplaza los datos de Melqart, no los de Lumen. Descarga primero un respaldo preventivo.</p><input type="file" accept=".json" onchange="mq221Restore(this.files[0]).catch(e=>alert(e.message))">');}
 async function mq221Restore(file){if(!file)return;const b=JSON.parse(await file.text());if(b.manifest?.schema!=='melqart_backup_v1'||!b.payload?.forge||!Array.isArray(b.payload.forge.sessions)||await mq221Hash(JSON.stringify(b.payload))!==b.manifest.sha256)throw Error('Respaldo inválido o alterado');if(!confirm('Restaurar '+b.payload.forge.sessions.length+' sesiones? Se descargará un respaldo preventivo.'))return;await mq221Backup();const keys=b.payload.storage||{};for(const k of Object.keys(mqStorage.snapshot()))if(mqStorage.owns(k)&&!(k in keys)&&k!=="melqart_idb_migrated221")mqStorage.removeItem(k);for(const [k,v] of Object.entries(keys))if(mqStorage.owns(k)&&typeof v==='string')mqStorage.setItem(k,v);forge=b.payload.forge;saveDB();await mqStorage.flush();document.getElementById('mq221-dialog').close();renderAll();alert('Restauración local terminada. Revisa antes de sincronizar con Firebase.');}
 (function mq221Install(){
@@ -65,10 +65,75 @@ async function mq221Restore(file){if(!file)return;const b=JSON.parse(await file.
  document.addEventListener('click',e=>{const b=e.target.closest('button,[onclick]');if(!b)return;const action=b.getAttribute('onclick')||'';const m=action.match(/switch(Food|Perfil|Prog)Tab\('([^']+)'/);if(m)mq221Usage(({Food:'food',Perfil:'perfil',Prog:'progress'})[m[1]]+':'+m[2]);else if(action){const f=action.match(/^\s*(?:window\.)?([a-zA-Z_$][\w$]*)\(/);if(f)mq221Usage('acción:'+f[1]);}},true);
  const oldMerge=mergeDB;mergeDB=function(l,r){const m=oldMerge(l,r);m.nutritionPlans221=[...new Map([...(r.nutritionPlans221||[]),...(l.nutritionPlans221||[])].map(p=>[p.id,p])).values()];m.hydrationGoals223={...(r.hydrationGoals223||{}),...(l.hydrationGoals223||{})};return m;};
  const oldState=mq220State;mq220State=function(date){const s=oldState(date);return s;};
- const version=()=>{window.MELQART_VERSION='2.2.5';document.title='MELQART 2.2.5';const e=document.getElementById('um-version');if(e)e.textContent='2.2.5';};version();setTimeout(version,5000);mq221Usage('home');try{renderAll()}catch(e){console.error('MELQART render inicial',e);}
+ const version=()=>{window.MELQART_BUILD=Object.freeze({...window.MELQART_BUILD,version:APP_VERSION,basedOn:APP_BASE_VERSION});window.MELQART_VERSION=APP_VERSION;document.title='MELQART '+APP_VERSION;const e=document.getElementById('um-version');if(e)e.textContent=APP_VERSION;};version();setTimeout(version,5000);mq221Usage('home');try{renderAll()}catch(e){console.error('MELQART render inicial',e);}
 })();
 const mq221Variants={ex_press_banca:['kb_floor_press','Press de suelo con kettlebell','pecho'],ex_press_incl_manc:['kb_floor_press','Press de suelo con kettlebell','pecho'],ex_press_hombros:['kb_press','Press unilateral con kettlebell','hombros'],ex_remo_maq:['kb_row','Remo unilateral con kettlebell','espalda'],ex_remo_manc:['kb_row','Remo unilateral con kettlebell','espalda'],ex_sentadilla:['kb_goblet','Sentadilla goblet con kettlebell','cuadriceps'],ex_sent_bulgara:['kb_split','Sentadilla búlgara con kettlebell','cuadriceps'],ex_peso_muerto:['kb_deadlift','Peso muerto con kettlebell','gluteos'],ex_peso_muerto_rum:['kb_rdl','Peso muerto rumano con kettlebell','isquios'],ex_hip_thrust_maq:['kb_bridge','Puente de glúteos con kettlebell','gluteos']};
 function mq221VariantOpen(){if(!activeSession)return;mq221Dialog('Sustitución temporal · casa',`<p>Solo cambia esta sesión. Las cargas de gimnasio no se trasladan a kettlebell.</p>${activeSession.exercises.map((ex,i)=>{const v=mq221Variants[ex.exId];return v?`<p>${mq221E(getEx(ex.exId)?.name)} → ${v[1]} <button class="btn btn-s btn-sm" onclick="mq221Variant(${i})">Sustituir</button></p>`:'';}).join('')||'<p>No hay variantes disponibles para esta sesión.</p>'}`);}
 function mq221Variant(i){const ex=activeSession?.exercises[i],v=mq221Variants[ex?.exId];if(!v)return;if(ex.sets.some(s=>s.done))return alert('No se sustituye un ejercicio con series realizadas.');const base=ex.exId,id='ex_'+v[0];if(!getEx(id))forge.exercises.push({id,name:v[1],type:'dumbbell',equipment:'kettlebell',muscle:v[2],grupo:v[2],restSec:90,availableLoads:[12,18,24]});const rec=mq210EvaluateExercise(id,{id:activeSession.routineId,exercisePlan:{[id]:{sets:ex.sets.length,reps:'8-12'}}});ex.baseExerciseId=base;ex.executionMode='home_kettlebell';ex.exId=id;ex.prescription={...rec};ex.sets=ex.sets.map(s=>({...s,weight:[12,18,24].includes(rec.targetLoad)?rec.targetLoad:'',reps:rec.targetReps||8,done:false,_pesoHistorial:0,_pesoSugerido:rec.targetLoad??0}));saveDB();document.getElementById('mq221-dialog').close();renderTrain();}
 (function(){const old=renderTrain;renderTrain=function(){const r=old.apply(this,arguments);const host=document.getElementById('s-train');if(host){host.querySelector('#mq221-variant-button')?.remove();if(activeSession){const b=document.createElement('button');b.id='mq221-variant-button';b.className='btn btn-s btn-sm';b.textContent='Variantes temporales · kettlebell';b.onclick=mq221VariantOpen;host.prepend(b);}}return r;};})();
-(function(){const old=exportNutritionLines;exportNutritionLines=function(start,end){const a=mq220Day(start),b=mq220Day(end),first=mq221Plans()[0].fechaInicio;const lines=a<first?old(start,new Date(mq220Add(first,-1)+'T23:59:59')):[];let count=0,taken=0,recorded=0;for(let d=a;d<=b;d=mq220Add(d,1)){const p=mq221Plan(d);if(!p)continue;const x=mq221DayData(d,p),total=mq221Totals(x),done=p.comidas.filter(m=>x.d.meals[m.id]?.completed).length,med=x.d.medications.metformina||'sin registro';if(!count++)lines.push('NUTRICIÓN · PAUTA VIGENTE 2.2.5');if(med==='tomada')taken++;if(['tomada','no tomada'].includes(med))recorded++;lines.push(`${d} | ${done}/${p.comidas.length} comidas | ${mq221PortText(total)||'sin consumo registrado'} | agua ${x.fd.aguaMl??(x.fd.agua||0)*250}/${mq223WaterGoal(d,p)} ml | metformina ${med}`);}if(count)lines.push(`Metformina: ${taken} tomada(s) / ${recorded} días con registro / ${count} días evaluados.`);return lines;};})();
+(function(){const old=exportNutritionLines;exportNutritionLines=function(start,end){const a=mq220Day(start),b=mq220Day(end),first=mq221Plans()[0].fechaInicio;const lines=a<first?old(start,new Date(mq220Add(first,-1)+'T23:59:59')):[];let count=0,taken=0,recorded=0;for(let d=a;d<=b;d=mq220Add(d,1)){const p=mq221Plan(d);if(!p)continue;const x=mq221DayData(d,p),total=mq221Totals(x),done=p.comidas.filter(m=>x.d.meals[m.id]?.completed).length,med=x.d.medications.metformina||'sin registro';if(!count++)lines.push('NUTRICIÓN · PAUTA VIGENTE '+APP_VERSION);if(med==='tomada')taken++;if(['tomada','no tomada'].includes(med))recorded++;lines.push(`${d} | ${done}/${p.comidas.length} comidas | ${mq221PortText(total)||'sin consumo registrado'} | agua ${x.fd.aguaMl??(x.fd.agua||0)*250}/${mq223WaterGoal(d,p)} ml | metformina ${med}`);}if(count)lines.push(`Metformina: ${taken} tomada(s) / ${recorded} días con registro / ${count} días evaluados.`);return lines;};})();
+
+// 2.2.8 — one effective export and one read-only relative-strength audit.
+function mq228RunLines(s){
+ const st=(s.exercises||[]).filter(x=>x.exId==='ex_correr').flatMap(x=>x.sets||[]).find(x=>x.done);
+ const run=s.running||s.importedRun||{},i=s.intervalos||run.intervalos||st?.intervalos;
+ const splits=run.splits?.length?run.splits:s.importedRun?.splits?.length?s.importedRun.splits:st?.splits||[];
+ const lines=[],pace=run.paceSecondsPerKm??st?.paceSecondsPerKm,fc=run.avgHeartRate??st?.fc,cad=run.avgCadence??st?.avgCadence;
+ if(!st&&!i&&!splits.length)return lines;
+ if(pace!=null)lines.push('> Ritmo medio: '+fmtTimeStr(pace)+'/km');
+ if(fc!=null&&fc!=='')lines.push('> FC media carrera: '+fc+' bpm');
+ if(cad!=null)lines.push('> Cadencia media: '+cad);
+ if(i){
+  lines.push('> Intervalos: '+(i.repeticionesCompletadas??'—')+'/'+(i.repeticionesPlanificadas??'—'));
+  for(const [k,label,unit] of [['calentamientoMin','Calentamiento','min'],['trabajoMin','Trabajo','min'],['trabajoMetros','Trabajo','m'],['recuperacionMin','Recuperación','min'],['recuperacionSeg','Recuperación','s']])if(i[k]!=null)lines.push('> '+label+': '+i[k]+' '+unit);
+  for(const r of i.recuperaciones||[])lines.push('> Recuperación posterior a serie '+(r.despuesSerie??'—')+': '+(r.tipo||'sin registrar'));
+  for(const r of i.series||[])lines.push('> Serie '+(r.numero??'—')+': '+[r.duracionSegundos!=null?fmtTimeStr(r.duracionSegundos):null,r.distanciaMetros!=null?r.distanciaMetros+' m':null,r.ritmoSegKm!=null?fmtTimeStr(r.ritmoSegKm)+'/km':null,r.frecuenciaCardiacaMedia!=null?'FC '+r.frecuenciaCardiacaMedia:null].filter(Boolean).join(' · '));
+  for(const [k,label] of [['enfriamientoCompletado','Enfriamiento completado'],['sesionRecortadaPorTiempo','Sesión recortada por tiempo']])if(typeof i[k]==='boolean')lines.push('> '+label+': '+(i[k]?'sí':'no'));
+ }
+ for(const [idx,r] of splits.entries())lines.push('> Km '+(r.numero??idx+1)+': '+(r.ritmo||fmtTimeStr(r.ritmoSegKm)||'—')+'/km'+(r.frecuenciaCardiacaMedia!=null?' · FC '+r.frecuenciaCardiacaMedia:'')+(r.cadenciaMedia!=null?' · cad '+r.cadenciaMedia:''));
+ const notes=s.observacion||s.importedRun?.notes||s.rawImport?.observacion;if(notes)lines.push('> Observación: '+notes);
+ return lines;
+}
+function mq228NutritionExport(start,end){
+ const a=mq220Day(start),b=mq220Day(end),rows=[];
+ for(const key of Object.keys(mqStorage.snapshot()).sort()){
+  if(!/^ff_\d{4}-\d{2}-\d{2}$/.test(key))continue;
+  const date=key.slice(3),p=mq221Plan(date);if(date<a||date>b||!p)continue;
+  const x=mq221DayData(date,p),total=mq221Totals(x),done=p.comidas.filter(m=>x.d.meals[m.id]?.completed).length,med=x.d.medications.metformina||'sin registro';
+  rows.push(date+' · '+p.nombre+' · '+done+'/'+p.comidas.length+' comidas · '+(mq221PortText(total)||'sin consumo registrado')+' · agua '+mq222WaterMl(x.fd)+'/'+mq223WaterGoal(date,p)+' ml · metformina '+med);
+ }
+ return rows.length?['','NUTRICIÓN · PAUTAS POR FECHA',...rows,'']: [];
+}
+function mq228AuditOpen(){
+ const a=mq228RelativeAudit(),c=a.counts,unknown=a.rows.filter(r=>r.externalLoadKg===null);
+ const html='<p>'+c.sets+' series realizadas en '+c.sessions+' sesiones · '+c.assistance+' asistidas · '+c.free+' libres confirmadas · '+c.ballast+' lastradas · '+c.unknown+' sin carga verificada.</p><p>Un 0 kg histórico puede haber sido generado por versiones anteriores. Corrige únicamente lo que recuerdes o puedas verificar; no se reconstruyen series perdidas.</p><button class="btn btn-s" onclick="mq228DownloadAudit()">Descargar auditoría JSON</button>'+unknown.map(r=>'<p>'+mq220Esc(r.date)+' · '+mq220Esc(getEx(r.exercise)?.name||r.exercise)+' · serie '+r.series+' · '+r.reps+' reps <button class="btn btn-s btn-sm" onclick="this.closest(&quot;dialog&quot;).close();openEditSesion(&quot;'+mq220Esc(r.sessionId)+'&quot;)">Revisar</button></p>').join('');
+ mq221Dialog('Auditoría de fuerza relativa',html);
+}
+function mq228DownloadAudit(){
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(mq228RelativeAudit(),null,2)],{type:'application/json'}));a.download='MELQART_FUERZA_RELATIVA_'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+(function mq228Install(){
+ const root=document.getElementById('mq221-data-controls');if(root){const b=document.createElement('button');b.className='btn btn-s btn-sm';b.textContent='Auditar dominadas y fondos';b.onclick=mq228AuditOpen;root.append(b);}
+ // Missing local evidence may be recovered from an exact matching remote record; never replace known local values or infer missing sets.
+ const oldMerge=mergeDB;
+ mergeDB=function(local,remote){
+  const merged=oldMerge(local,remote);
+  for(const s of merged.sessions||[]){
+   const rs=(remote.sessions||[]).find(x=>x.id===s.id&&x.date===s.date);if(!rs||rs===s)continue;
+   for(const ex of s.exercises||[]){
+    if(!mq228IsBW(ex.exId))continue;
+    const sameId=(rs.exercises||[]).filter(e=>mq2110Canonical(e.exId)===mq2110Canonical(ex.exId));
+    const localCount=(s.exercises||[]).filter(e=>mq2110Canonical(e.exId)===mq2110Canonical(ex.exId)).length;
+    if(sameId.length!==1||localCount!==1)continue;
+    const re=sameId[0];if(re.sets?.length!==ex.sets?.length||!ex.sets.every((st,j)=>st.done===re.sets[j].done&&Number(st.reps)===Number(re.sets[j].reps)))continue;
+    ex.sets.forEach((st,j)=>{const other=re.sets[j],value=mq2110External(other,re.legacyExerciseId||re.exId);if(value!=null&&mq2110External(st,ex.exId)==null){if(st.bodyWeightKg==null&&other.bodyWeightKg>0)st.bodyWeightKg=other.bodyWeightKg;mq228WriteRelative(st,value,'recovered',s);}});
+   }
+  }
+  return mq228NormalizeHistory(merged);
+ };
+ const oldPost=window.guardarPostSesion;
+ window.guardarPostSesion=function(){const r=oldPost.apply(this,arguments);if(!activeSession)mq210PersistDraft();return r;};
+ const oldDiagnostic=window.mq203Diagnostico;
+ window.mq203Diagnostico=()=>({...oldDiagnostic?.(),...mq228RelativeAudit()});
+ console.info('MELQART '+APP_VERSION+' · base '+APP_BASE_VERSION+' · carga externa y series preservadas');
+})();
